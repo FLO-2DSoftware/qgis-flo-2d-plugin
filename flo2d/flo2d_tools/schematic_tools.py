@@ -1101,6 +1101,36 @@ class ChannelsSchematizer(GeoPackageUtils):
         cross_sections.sort(key=lambda cs: line.lineLocatePoint(cs.geometry().nearestPoint(line)))
         return cross_sections
 
+    def validate_left_bank_xs_intersections(self, left_bank_feature):
+        """Check that each xs intersects the Left Bank only once"""
+        left_bank_geom = left_bank_feature.geometry()
+        for xs in self.xsections_feats.values():
+            xs_geom = xs.geometry()
+            if not xs_geom.intersects(left_bank_geom):
+                continue
+            intersection = xs_geom.intersection(left_bank_geom)
+            if intersection.isEmpty():
+                continue
+            if intersection.type() == QgsWkbTypes.PointGeometry:
+                if intersection.isMultipart():
+                    point_count = len(intersection.asMultipoint())
+                else:
+                    point_count = 1
+            elif intersection.type() == QgsWkbTypes.LineGeometry:
+                # The cross section overlaps the bank line
+                point_count = 2
+            else:
+                # Handle unexpected geometry types separately
+                continue
+            if point_count > 1:
+                msg = (
+                    "ERROR CH-002: Cross section ({}) intersects left bank ({}) more than once."
+                ).format(xs.id(), left_bank_feature.id())
+                self.uc.show_warn(msg)
+                self.uc.log_info(msg)
+                raise Exception(msg)
+
+
     def create_schematized_channel_segments_aka_left_banks(self):
         """
         Schematizing banks and cross section.
@@ -1172,6 +1202,8 @@ class ChannelsSchematizer(GeoPackageUtils):
         feat_xs = []
         found_right_bank_feature_id = []
         for left_bank_feature in self.user_lbank_lyr.getFeatures():  # For each channel segment.
+            # Detect cross sections that intersect the left bank more than once.
+            self.validate_left_bank_xs_intersections(left_bank_feature)
             # Getting sorted cross section
             sorted_xs = self.get_sorted_xs(
                 left_bank_feature
