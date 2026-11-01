@@ -1191,6 +1191,31 @@ class ChannelsSchematizer(GeoPackageUtils):
 
         self.schematized_rbank_lyr.triggerRepaint()  # Remember to repaint. Will be repainted by QGIS when needed to force the update.
 
+    def validate_xs_intersect_both_banks(self, left_bank_feature, right_bank_feature, cross_sections):
+        # Retrieve bank geometries
+        left_geom = left_bank_feature.geometry()
+        right_geom = right_bank_feature.geometry()
+
+        missing = [] # Empty list to later hold to collect description of xs that fails validation
+
+        for xs in cross_sections:
+            xs_geom = xs.geometry() # Retrieve the geometry of the current xs
+            intersects_left = xs_geom.intersects(left_geom)
+            intersects_right = xs_geom.intersects(right_geom)
+            if not intersects_left or not intersects_right:
+                xs_fid = xs.attribute("fid")
+                if xs_fid is None or xs_fid == NULL:
+                    xs_fid = xs.id()
+                if not intersects_left:
+                    missing.append("Cross section {} does not intersect the left bank.".format(xs_fid))
+                elif not intersects_right:
+                    missing.append("Cross section {} does not intersect the right bank.".format(xs_fid))
+        if missing:
+            msg = "ERROR CH-001: " + "; ".join(missing)
+            self.uc.show_warn(msg)
+            self.uc.log_info(msg)
+            raise Exception(msg)
+
     def create_schematized_channels(self):
         """
         Schematizing banks and cross-section.
@@ -1222,7 +1247,7 @@ class ChannelsSchematizer(GeoPackageUtils):
                 msg = "WARNING 060319.1829: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
                 msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
                 self.uc.show_warn(msg)
-                raise Exception
+                raise Exception(msg)
 
             # Now search for a right bank segment that intersect same cross sections
             right_bank_feature = QgsFeature()
