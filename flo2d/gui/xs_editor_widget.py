@@ -760,8 +760,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         except Exception as e:
             error_message = str(e)
 
-            if error_message.startswith(("ERROR CH-001:", "ERROR CH-002:", "WARNING 060319.1829:")):
-                self.uc.log_info(error_message)
+            if error_message.startswith(("ERROR CH-001:", "ERROR CH-002:", "ERROR CH-003:")):
                 return
 
             self.uc.log_info(traceback.format_exc())
