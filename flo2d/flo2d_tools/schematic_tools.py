@@ -1126,6 +1126,8 @@ class ChannelsSchematizer(GeoPackageUtils):
                 msg = (
                     "ERROR CH-003: Cross section ({}) intersects left bank ({}) more than once."
                 ).format(xs.id(), left_bank_feature.id())
+                self.user_xsections_lyr.selectByIds([xs.id()])
+                self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                 self.uc.show_warn(msg)
                 self.uc.log_info(msg)
                 raise Exception(msg)
