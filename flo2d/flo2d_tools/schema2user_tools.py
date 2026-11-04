@@ -161,7 +161,7 @@ class Schema1DConverter(SchemaConverter):
         for i, feat in enumerate(self.schematized_xsections_lyr.getFeatures(), start=1):
             xsecname = self.xsecnames.get(feat["fid"])
 
-            if not xsecname or not xsecname.startswith("X-"):
+            if not xsecname or not xsecname.lower().startswith("x-"):
                 continue                                                      
             if feat.geometry() is None:
                 self.set_geomless_xs(feat)
