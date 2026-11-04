@@ -1123,9 +1123,12 @@ class ChannelsSchematizer(GeoPackageUtils):
                 # Handle unexpected geometry types separately
                 continue
             if point_count > 1:
+                xs_name = xs.attribute("name")
+                if xs_name in (None, NULL) or not str(xs_name).strip():
+                    xs_name = xs.i()
                 msg = (
                     "ERROR CH-003: Cross section ({}) intersects left bank ({}) more than once."
-                ).format(xs.id(), left_bank_feature.id())
+                ).format(xs_name, left_bank_feature.id())
                 self.user_xsections_lyr.selectByIds([xs.id()])
                 self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                 self.uc.show_warn(msg)
@@ -1311,22 +1314,22 @@ class ChannelsSchematizer(GeoPackageUtils):
                     continue
                 message += f"\nRight bank FID {rb_fid}:\n"
                 if details["missing_from_right"]:
-                    xs_ids = [
-                        str(xs.attribute("fid"))
-                        if xs.attribute("fid") not in (None, NULL)
+                    xs_names = [
+                        str(xs.attribute("name"))
+                        if xs.attribute("name") not in (None, NULL)
                         else str(xs.id())
                         for xs in details["missing_from_right"]
                     ]
-                    message += " - Cross Section FID(s) not intersecting the right bank: " + ", ".join(xs_ids) + "\n"
+                    message += " - Cross Section(s) not intersecting the right bank: " + ", ".join(xs_names) + "\n"
 
                 if details["missing_from_left"]:
-                    xs_ids = [
-                        str(xs.attribute("fid"))
-                        if xs.attribute("fid") not in (None, NULL)
+                    xs_names = [
+                        str(xs.attribute("name"))
+                        if xs.attribute("name") not in (None, NULL)
                         else str(xs.id())
                         for xs in details["missing_from_left"]
                     ]
-                    message += " - Cross Section FID(s) not intersecting the left bank: " + ", ".join(xs_ids) + "\n"
+                    message += " - Cross Section(s) not intersecting the left bank: " + ", ".join(xs_names) + "\n"
 
                 if not details["missing_from_right"] and not details["missing_from_left"]:
                     message += " - Cross section IDs are the same, but their order differs.\n"
