@@ -1071,20 +1071,90 @@ class ParseDAT(object):
         arf = self.dat_files["ARF.DAT"]
         if not arf:
             return None, None
-        par = self.single_parser(arf)
+
+        rows = list(self.single_parser(arf))
+
+        # PRO ARF.DAT files contains an "S" record fro ARFBLOCKMOD.
+        # 2009 ARF.DAT files do not contain this record
+        is_pro = any(row[0] == "S" for row in rows)
+
         head = []
         data = defaultdict(list)
+
+        # Internal representation:
+        # GRID_ID, ARF, WRF1, WRF2, WRF3, WRF4, WRF5, WRF6, WRF7, WRF8
         arf_row = [1] * 9
-        for row in par:
+
+        for line_number, row in enumerate(rows, start=1):
             char = row[0]
+
             if char == "S":
                 head.append(row[-1])
             elif char == "T":
-                row += arf_row
-                data[char].append(row[1:])
+                # Totally blocked cells
+                # GRID_ID followed by ARF=1 and WRF-8=1
+                row += arf_row.copy()
+                data["T"].append(row[1:])
             else:
-                data["PB"].append(row)
-        self.fix_row_size(head, 1)
+                if is_pro:
+                    # PRO partial-block record:
+                    # GRID_ID, ARF, WRF1, WRF2, WRF3, WRF4, WRF5, WRF6, WRF7, WRF8
+                    if len(row) != 10:
+                        raise ValueError(
+                            f"Invalid PRO ARF.DAT partial-blocked record "
+                            f"at line {line_number}: expected 10 fields, got {len(row)}."
+                        )
+                    data["PB"].append(row)
+                else:
+                    # 2009 partial-block record:
+                    # GRID_ID, ARF, WFR1, WFR2, WFR4
+                    if len(row) != 6:
+                        raise ValueError(
+                            f"Invalid 2009 ARF.DAT partial-block record "
+                            f"at line {line_number}: expected 6 fields, got {len(row)}."
+                        )
+                    grid_id = row[0]
+                    arf = row[1]
+
+                    # 2009 directions:
+                    # WRF1 = North
+                    # WRF2 = East
+                    # WRF3 = Northeast
+                    # WRF4 = Southeast
+                    #
+                    #Internal PRO directions
+                    # WRF1 = North
+                    # WRF2 = East
+                    # WRF3 = Northeast
+                    # WRF4 = Southeast
+                    # WRF5 = South
+                    # WRF6 = West
+                    # WRF7 = Southwest
+                    # WRF8 = Northwest
+
+                    wrf1 = row[2]
+                    wrf2 = row[3]
+                    wrf3 = row[4]
+                    wrf4 = row[5]
+
+                    normalized_row = [
+                        grid_id,
+                        arf,
+                        wrf1,       # Internal WRF1 - North
+                        wrf2,       # Internal WRF2 - East
+                        0.0,        # Internal WRF3 - South
+                        0.0,        # Internal WRF4 - West
+                        wrf3,       # Internal WRF5 - Northeast
+                        wrf4,       # Internal WRF6 - Southeast
+                        0.0,        # Internal WRF7 - Southwest
+                        0.0,        # Internal WRF8 - Northwest
+                    ]
+
+                    data["PB"].append(normalized_row)
+
+        if is_pro:
+            self.fix_row_size(head, 1)
+
         return head, data
 
     def parse_mult(self):
