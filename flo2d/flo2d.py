@@ -1935,7 +1935,6 @@ class Flo2D(object):
                         self.gutils.enable_geom_triggers()
                         return
                     selected_engine = dlg_engine.selected_engine
-                # import_calls.remove("import_mannings_n_topo")
             else:
                 selected_engine = FLOPRO
 
