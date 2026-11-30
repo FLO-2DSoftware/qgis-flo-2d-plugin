@@ -8903,6 +8903,9 @@ class Flo2dGeoPackage(GeoPackageUtils):
             if "IDEPLT" not in options:
                 options["IDEPLT"] = "0"
             if engine != FLO2009:
+                # Default Courant Factor for legacy projects missing COURANTFP
+                if not options.get("COURANTFP"):
+                    options["COURANFP"] = "0.6"
                 if options.get("ICHANNEL") != "0" and not options.get("COURANTC"):
                     options["COURANTC"] = options["COURANTFP"]
                 if options.get("MSTREET") != "0" and not options.get("COURANTST"):
