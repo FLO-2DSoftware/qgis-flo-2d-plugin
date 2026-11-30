@@ -13543,6 +13543,8 @@ class Flo2dGeoPackage(GeoPackageUtils):
         """
         Function to export arf data to data file
         """
+        engine = self.get_cont_par("ENGINE")
+        is_2009 = engine == FLO2009
         try:
             if self.is_table_empty("blocked_cells"):
                 return False
@@ -13585,9 +13587,14 @@ class Flo2dGeoPackage(GeoPackageUtils):
             # Otherwise refer to user's decision as dictated in flo2d.py
 
             line1 = "S  {}\n"
-            line2 = " T   {}\n"
+            line2 = "T   {}\n"
             #         line3 = '   {}' * 10 + '\n'
-            line3 = "{0:<8} {1:<5.2f} {2:<5.2f} {3:<5.2f} {4:<5.2f} {5:<5.2f} {6:<5.2f} {7:<5.2f} {8:5.2f} {9:<5.2f}\n"
+            # PRO: GRID_ID, ARF, WRF1 ... WRF8
+            line3_pro = "{0:<8} {1:<5.2f} {2:<5.2f} {3:<5.2f} {4:<5.2f} {5:<5.2f} {6:<5.2f} {7:<5.2f} {8:<5.2f} {9:<5.2f}\n"
+
+            # 2009: GRID_ID, ARF, WRF1, WRF2, WRF3, WRF4
+            line3_2009 = "{0:<8} {1:<5.2f} {2:<5.2f} {3:<5.2f} {4:<5.2f} {5:<5.2f}\n"
+
             option = self.execute(cont_sql).fetchone()
             if option is None:
                 # TODO: We need to implement correct export of 'IARFBLOCKMOD'
@@ -13597,10 +13604,13 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
             with open(arf, "w") as a:
                 head = option[-1]
-                if head is not None:
+                # if head is not None:
+                #     a.write(line1.format(head))
+                # else:
+                #     pass
+
+                if not is_2009 and head is not None:
                     a.write(line1.format(head))
-                else:
-                    pass
 
                 # Totally blocked grid elements:
                 for row in self.execute(tbc_sql):
@@ -13617,22 +13627,28 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
                 # Partially blocked grid elements:
                 for row in self.execute(pbc_sql):
-                    row = [x if x is not None else "" for x in row]
-                    # Is there any side blocked? If not omit it:
-                    # any_blocked = sum(row) - row[0] - row[1]
-                    # if any_blocked > 0:
-                    # collapse = self.execute(collapse_sql, (row[1],)).fetchone()
-                    # if collapse:
-                    #     cll = collapse[0]
-                    # else:
-                    #     cll = 0
-                    # cll = [cll if cll is not None else 0]
+                    row = [x if x is not None else 0 for x in row]
+
                     cell = row[0]
                     arf_value = row[2]
-                    # if cll[0] == 1:
-                    #     arf_value = -arf_value
-                    a.write(line3.format(cell, arf_value, *row[3:]))
-            #                     a.write(line3.format(*row))
+
+                    if is_2009:
+                        # Map internal directions back to 2009 format:
+                        # WRF1 = North
+                        # WRF2 = East
+                        # WRF3 = Northeast
+                        # WRF4 = Southeast
+                        wrf_values = [
+                            row[3],  # North
+                            row[4],  # East
+                            row[7],  # Northeast
+                            row[8],  # Southeast
+                        ]
+
+                        a.write(line3_2009.format(cell, arf_value, *wrf_values))
+
+                    else:
+                        a.write(line3_pro.format(cell, arf_value, *row[3:]))
 
             return True
 
