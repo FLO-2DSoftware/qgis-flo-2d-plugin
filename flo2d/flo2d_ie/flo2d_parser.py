@@ -1155,7 +1155,7 @@ class ParseDAT(object):
         if is_pro:
             self.fix_row_size(head, 1)
         else:
-            head = [0]
+            head = [0.0]
 
         return head, data
 
