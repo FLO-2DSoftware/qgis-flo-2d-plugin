@@ -569,28 +569,27 @@ class ParseDAT(object):
     def parse_toler(self):
         results = {}
         toler = self.dat_files["TOLER.DAT"]
+
         with open(toler, "r") as f:
             lines = [line.split() for line in f if line.strip()]
 
-            # Detect standard PRO TOLER.DAT or legacy 2009 files.
-            if len(lines) >= 3 and lines[2][0] == "T":
-                toler_rows = [
-                    ["TOLGLOBAL", "DEPTOL"],
-                    ["COURCHAR_C", "COURANTFP", "COURANTC", "COURANTST"],
-                    ["COURCHAR_T", "TIME_ACCEL"],
-                ]
-                # The first line may contain WAVEMAX.
-                if len(lines[0]) == 3:
-                    toler_rows[0] = ["TOLGLOBAL", "DEPTOL", "WAVEMAX"]
+        # Detect standard PRO TOLER.DAT or legacy 2009 files.
+        if len(lines) >= 3 and lines[1][0] == "C" and lines[2][0] == "T":
+            toler_rows = [
+                ["TOLGLOBAL", "DEPTOL"],
+                ["COURCHAR_C", "COURANTFP", "COURANTC", "COURANTST"],
+                ["COURCHAR_T", "TIME_ACCEL"],
+            ]
 
-                # Add the C identifier when Line 2 is missing
-                if lines[1][0] != "C" and len(lines[1]) == 3:
-                    lines[1].insert(0, "C")
-            else:
-                toler_rows = self.toler_rows_2009
+            # The first line may contain WAVEMAX.
+            if len(lines[0]) == 3:
+                toler_rows[0] = ["TOLGLOBAL", "DEPTOL", "WAVEMAX"]
 
-            for row, values in zip(toler_rows, lines):
-                results.update(dict(zip(row, values)))
+        else:
+            toler_rows = self.toler_rows_2009
+
+        for row, values in zip(toler_rows, lines):
+            results.update(dict(zip(row, values)))
 
         return results
 
