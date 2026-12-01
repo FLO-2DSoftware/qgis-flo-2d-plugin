@@ -8902,10 +8902,13 @@ class Flo2dGeoPackage(GeoPackageUtils):
                 options.pop("COURANTST", None)
             if "IDEPLT" not in options:
                 options["IDEPLT"] = "0"
+            # Ensure the Courant character identifier exists for legacy projects.
+            if not options.get("COURCHAR_C"):
+                options["COURCHAR_C"] = "C"
             if engine != FLO2009:
                 # Default Courant Factor for legacy projects missing COURANTFP
                 if not options.get("COURANTFP"):
-                    options["COURANFP"] = "0.6"
+                    options["COURANTFP"] = "0.6"
                 if options.get("ICHANNEL") != "0" and not options.get("COURANTC"):
                     options["COURANTC"] = options["COURANTFP"]
                 if options.get("MSTREET") != "0" and not options.get("COURANTST"):
