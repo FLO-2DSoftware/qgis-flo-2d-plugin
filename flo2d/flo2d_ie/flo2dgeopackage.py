@@ -4895,7 +4895,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
                         sed_c_sql += [tuple(row)]
 
                 sgf_fid = self.execute("SELECT MAX(fid) FROM sed_group_frac;").fetchone()
-                if not(sgf_fid and sgf_fid[0]):
+                if not (sgf_fid and sgf_fid[0]):
                     for i, row in enumerate(data["Z"], start=1):
                         sgf_sql += [(i,)]
                         sed_z_sql += [(i,) + tuple(row[:-1])]
@@ -6094,7 +6094,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
         elif self.parsed_format == self.FORMAT_HDF5:
             return self.import_lid_volume_hdf5(grid_to_domain)
 
-    def import_lid_volume_dat(self,grid_to_domain):
+    def import_lid_volume_dat(self, grid_to_domain):
         try:
             cells_sql = ["""INSERT INTO lid_volume_cells (grid_fid, volume) VALUES""", 2]
             data = self.parser.parse_lid_volume()
@@ -8858,7 +8858,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
     def export_cont_toler_dat(self, outdir):
         try:
             parser = ParseDAT()
-            
+
             engine = self.get_cont_par("ENGINE")
             if engine == FLO2009:
                 cont_rows = parser.cont_rows_2009
@@ -8866,7 +8866,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
             else:
                 cont_rows = parser.cont_rows
                 toler_rows = parser.toler_rows
-            
+
             sql = """SELECT name, value FROM cont;"""
             options = {o: v if v is not None else "" for o, v in self.execute(sql).fetchall()}
 
@@ -12724,7 +12724,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
                     chan_elem, notes = row
                     if notes == "CONFLUENCE":
                         pairs.append(chan_elem)
-                        if len(pairs) ==2:
+                        if len(pairs) == 2:
                             c.write(conf.format(*pairs))
                             pairs = []
 
@@ -12835,15 +12835,15 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
             xsec = os.path.join(outdir, "XSEC.DAT")
             with open(xsec, "w") as x:
-                    for i, (nxecnum, xsecname) in enumerate(chan_n, start=1):
-                        if not subdomain:
-                            x.write(xsec_line.format(nxecnum, xsecname))
-                            for xi, yi in self.execute(xsec_sql, (nxecnum,)):
-                                x.write(pkt_line.format(nr.format(xi), nr.format(yi)))
-                        else:
-                            x.write(xsec_line.format(i, xsecname))
-                            for xi, yi in self.execute(xsec_sql, (nxecnum,)):
-                                x.write(pkt_line.format(nr.format(xi), nr.format(yi)))
+                for i, (nxecnum, xsecname) in enumerate(chan_n, start=1):
+                    if not subdomain:
+                        x.write(xsec_line.format(nxecnum, xsecname))
+                        for xi, yi in self.execute(xsec_sql, (nxecnum,)):
+                            x.write(pkt_line.format(nr.format(xi), nr.format(yi)))
+                    else:
+                        x.write(xsec_line.format(i, xsecname))
+                        for xi, yi in self.execute(xsec_sql, (nxecnum,)):
+                            x.write(pkt_line.format(nr.format(xi), nr.format(yi)))
 
             return True
 
