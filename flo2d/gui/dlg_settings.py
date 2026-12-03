@@ -44,7 +44,7 @@ uiDialog, qtBaseClass = load_ui("settings")
 
 
 class SettingsDialog(qtBaseClass, uiDialog):
-    def __init__(self, con, iface, lyrs, gutils):
+    def __init__(self, con, iface, lyrs, gutils, flo2d):
         qtBaseClass.__init__(self, iface.mainWindow())
         uiDialog.__init__(self)
         self.iface = iface
@@ -57,6 +57,7 @@ class SettingsDialog(qtBaseClass, uiDialog):
         self.parser = ParseDAT()
         self.lyrs = lyrs
         self.gutils = gutils
+        self.flo2d = flo2d
         self.si_units = None
         self.crs = None
         self.projectionSelector = QgsProjectionSelectionWidget()
@@ -418,7 +419,7 @@ class SettingsDialog(qtBaseClass, uiDialog):
             elif os.path.isfile(flopro_dir + "/FLOPRO_Demo.exe"):
                 flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO_Demo.exe")
         else:
-            dlg = ExternalProgramFLO2D(self.iface, "Run Settings", self.gutils, self.f2d_widget, self.lyrs)
+            dlg = ExternalProgramFLO2D(self.iface, "Run Settings", self.gutils, self.flo2d.f2d_widget, self.lyrs, self.flo2d)
             # dlg.debug_run_btn.setVisible(False)
             ok = dlg.exec()
             if not ok:

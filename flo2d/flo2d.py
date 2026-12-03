@@ -848,7 +848,7 @@ class Flo2D(object):
         Function to create a new geopackage
         """
         self.uncheck_all_info_tools()
-        dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+        dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
         dlg_settings.show()
         result = dlg_settings.exec()
         if result and dlg_settings.con:
