@@ -384,10 +384,28 @@ class ParseDAT(object):
             ["ITIMTEP", "TIMTEP", "STARTIMTEP", "ENDTIMTEP"],
             ["GRAPTIM"],
         ]
+
+        self.cont_rows_2009 = [
+            ["SIMUL", "TOUT", "LGPLOT", "METRIC", "IBACKUP", "build"],
+            ["ICHANNEL", "MSTREET", "LEVEE", "IWRFS", "IMULTC"],
+            ["IRAIN", "INFIL", "IEVAP", "MUD", "ISED", "IMODFLOW"],
+            ["IHYDRSTRUCT", "IFLOODWAY", "IDEBRV"],
+            ["AMANN", "DEPTHDUR", "XCONC", "XARF", "FROUDL", "SHALLOWN", "ENCROACH"],
+            ["NOPRTFP", "SUPER"],
+            ["NOPRTC"],
+            ["ITIMTEP", "TIMTEP"],
+            ["GRAPTIM"],
+        ]
+
         self.toler_rows = [
-            ["TOLGLOBAL", "DEPTOL", ""],
+            ["TOLGLOBAL", "DEPTOL"],
             ["COURCHAR_C", "COURANTFP", "COURANTC", "COURANTST"],
             ["COURCHAR_T", "TIME_ACCEL"],
+        ]
+
+        self.toler_rows_2009 = [
+            ["TOLGLOBAL", "DEPTOL", "WAVEMAX"],
+            ["COURCHAR_C", "COURANTFP"]
         ]
 
     def scan_project_dir(self, path):
@@ -533,7 +551,6 @@ class ParseDAT(object):
                 row.insert(index, default)
 
     def parse_cont(self, cont=None):
-
         results = {}
         if cont is None:
             cont = self.dat_files["CONT.DAT"]
@@ -552,9 +569,28 @@ class ParseDAT(object):
     def parse_toler(self):
         results = {}
         toler = self.dat_files["TOLER.DAT"]
+
         with open(toler, "r") as f:
-            for row in self.toler_rows:
-                results.update(dict(zip_longest(row, f.readline().split())))
+            lines = [line.split() for line in f if line.strip()]
+
+        # Detect standard PRO TOLER.DAT or legacy 2009 files.
+        if len(lines) >= 3 and lines[1][0] == "C" and lines[2][0] == "T":
+            toler_rows = [
+                ["TOLGLOBAL", "DEPTOL"],
+                ["COURCHAR_C", "COURANTFP", "COURANTC", "COURANTST"],
+                ["COURCHAR_T", "TIME_ACCEL"],
+            ]
+
+            # The first line may contain WAVEMAX.
+            if len(lines[0]) == 3:
+                toler_rows[0] = ["TOLGLOBAL", "DEPTOL", "WAVEMAX"]
+
+        else:
+            toler_rows = self.toler_rows_2009
+
+        for row, values in zip(toler_rows, lines):
+            results.update(dict(zip_longest(row, values)))
+
         return results
 
     def parse_fplain_cadpts(self):
@@ -688,18 +724,29 @@ class ParseDAT(object):
         rain = self.dat_files["RAIN.DAT"]
         if not rain:
             return None, None, None
-        head = [
-            "IRAINREAL",
-            "IRAINBUILDING",
-            "RTT",
-            "RAINABS",
-            "RAINARF",
-            "MOVINGSTORM",
-        ]
         par = self.single_parser(rain)
         line1 = next(par)
         line2 = next(par)
-        data = OrderedDict(list(zip(head, chain(line1, line2))))
+        if len(line1)  == 1: # 2009 format
+            values = list(chain(line1, line2))
+            data = OrderedDict([
+                ("IRAINREAL", values[0]),
+                ("IRAINBUILDING", 0),
+                ("RTT", values[1]),
+                ("RAINABS", values[2]),
+                ("RAINARF", values[3]),
+                ("MOVINGSTORM", values[4]),
+            ])
+        else:   # PRO format
+            values = list(chain(line1, line2))
+            data = OrderedDict([
+                ("IRAINREAL", values[0]),
+                ("IRAINBUILDING", values[1]),
+                ("RTT", values[2]),
+                ("RAINABS", values[3]),
+                ("RAINARF", values[4]),
+                ("MOVINGSTORM", values[5]),
+            ])
         time_series = []
         rain_arf = []
         for row in par:
@@ -749,40 +796,96 @@ class ParseDAT(object):
         infil = self.dat_files["INFIL.DAT"]
         if not infil:
             return None
-        line1 = ["INFMETHOD"]
-        line2h = ["FHORTONIA"]
-        line2 = ["ABSTR", "SATI", "SATF", "POROS", "SOILD", "INFCHAN"]
-        line3 = ["HYDCALL", "SOILALL", "HYDCADJ"]
-        line5 = ["SCSNALL", "ABSTR1"]
+
         par = self.single_parser(infil)
-        data = OrderedDict(list(zip(line1, next(par))))
-        method = data["INFMETHOD"]
-        if method == "1" or method == "3":
-            data.update(list(zip(line2, next(par))))
-            data.update(list(zip(line3, next(par))))
+
+        line1 = next(par)
+        method = line1[0]
+
+        line2 = next(par)
+
+        if method in ("1", "3"):
+            if len(line2) == 5:  # 2009 format
+                values = line2
+
+                data = OrderedDict([
+                    ("INFMETHOD", method),
+                    ("ABSTR", values[0]),
+                    ("SATI", values[1]),
+                    ("SATF", values[2]),
+                    ("POROS", values[3]),
+                    ("SOILD", None),
+                    ("INFCHAN", values[4]),
+                ])
+
+                line3 = next(par)
+                data["HYDCALL"] = line3[0]
+                data["SOILALL"] = line3[1]
+                data["HYDCADJ"] = None
+
+            else:  # PRO format
+                values = line2
+
+                data = OrderedDict([
+                    ("INFMETHOD", method),
+                    ("ABSTR", values[0]),
+                    ("SATI", values[1]),
+                    ("SATF", values[2]),
+                    ("POROS", values[3]),
+                    ("SOILD", values[4]),
+                    ("INFCHAN", values[5]),
+                ])
+
+                line3 = next(par)
+                data["HYDCALL"] = line3[0]
+                data["SOILALL"] = line3[1]
+                data["HYDCADJ"] = line3[2] if len(line3) > 2 else None
+
             if data["INFCHAN"] == "1":
                 data["HYDCXX"] = next(par)[0]
             else:
-                pass
+                data["HYDCXX"] = None
+
+        elif method == "2":
+            data = OrderedDict([
+                ("INFMETHOD", method),
+                ("SCSNALL", line2[0]),
+                ("ABSTR1", line2[1])
+            ])
+
         elif method == "4":
-            data.update(list(zip(line2h, next(par))))
+            data = OrderedDict([
+                ("INFMETHOD", method),
+                ("FHORTONIA", line2[0]),
+            ])
+
         else:
-            pass
+            data = OrderedDict([
+                ("INFMETHOD", method),
+            ])
+
         chars = {"R": 4, "F": 8, "S": 3, "C": 3, "H": 5}
+
         for char in chars:
             data[char] = []
+
         for row in par:
             char = row[0]
+
             if char in chars:
                 self.fix_row_size(row, chars[char])
                 data[char].append(row[1:])
+
             elif char == "I":
                 self.fix_row_size(row, 3)
                 data["FHORTONI"] = row[1]
                 data["FHORTONF"] = row[2]
                 data["DECAYA"] = row[3]
+
             else:
-                data.update(list(zip(line5, row)))
+                data["SCSNALL"] = row[0]
+                data["ABSTR1"] = row[1]
+
         return data
 
     def parse_evapor(self):
@@ -817,8 +920,9 @@ class ParseDAT(object):
         confluence = []
         noexchange = []
         baseflow = []
+        nofloc = []
         shape = {"R": 8, "V": 20, "T": 10, "N": 5}
-        chanchar = ["C", "E"]
+        chanchar = ["C", "E", "F"]  # C = PRO confluence, E = no-exhnge, F = 2009 NOLFLO1/NOFLO2
         no_rb = ""
         for row in par:
             char = row[0]
@@ -855,7 +959,7 @@ class ParseDAT(object):
                     segments[-1][-1].append(row + xsec + rbank)
                 except StopIteration:
                     return
-                
+
             elif char == "B":
                 baseflow.append(row)
                 # segments[-1].append(row)
@@ -864,6 +968,10 @@ class ParseDAT(object):
                 confluence.append(row)
             elif char == "E":
                 noexchange.append(row)
+            elif char == "F":
+                # FLO-2D 2009: F = NOFLO1/NOFLO2.
+                # Preserve these records for 2009 - 2009 round-trip export
+                nofloc.append(row)
             else:
                 if start is True:
                     wsel.append(row)
@@ -881,8 +989,8 @@ class ParseDAT(object):
                 segments[i].append(baseflow[i])
             except:
                 pass
-              
-        return segments, wsel, confluence, noexchange
+
+        return segments, wsel, confluence, noexchange, nofloc
 
     def parse_chan_interior_nodes(self):
         chan_interior_nodes = self.dat_files["CHAN_INTERIOR_NODES.OUT"]
@@ -967,20 +1075,92 @@ class ParseDAT(object):
         arf = self.dat_files["ARF.DAT"]
         if not arf:
             return None, None
-        par = self.single_parser(arf)
+
+        rows = list(self.single_parser(arf))
+
+        # PRO ARF.DAT files contains an "S" record fro ARFBLOCKMOD.
+        # 2009 ARF.DAT files do not contain this record
+        is_pro = any(row[0] == "S" for row in rows)
+
         head = []
         data = defaultdict(list)
+
+        # Internal representation:
+        # GRID_ID, ARF, WRF1, WRF2, WRF3, WRF4, WRF5, WRF6, WRF7, WRF8
         arf_row = [1] * 9
-        for row in par:
+
+        for line_number, row in enumerate(rows, start=1):
             char = row[0]
+
             if char == "S":
                 head.append(row[-1])
             elif char == "T":
-                row += arf_row
-                data[char].append(row[1:])
+                # Totally blocked cells
+                # GRID_ID followed by ARF=1 and WRF-8=1
+                row += arf_row.copy()
+                data["T"].append(row[1:])
             else:
-                data["PB"].append(row)
-        self.fix_row_size(head, 1)
+                if is_pro:
+                    # PRO partial-block record:
+                    # GRID_ID, ARF, WRF1, WRF2, WRF3, WRF4, WRF5, WRF6, WRF7, WRF8
+                    if len(row) != 10:
+                        raise ValueError(
+                            f"Invalid PRO ARF.DAT partial-blocked record "
+                            f"at line {line_number}: expected 10 fields, got {len(row)}."
+                        )
+                    data["PB"].append(row)
+                else:
+                    # 2009 partial-block record:
+                    # GRID_ID, ARF, WFR1, WFR2, WFR4
+                    if len(row) != 6:
+                        raise ValueError(
+                            f"Invalid 2009 ARF.DAT partial-block record "
+                            f"at line {line_number}: expected 6 fields, got {len(row)}."
+                        )
+                    grid_id = row[0]
+                    arf = row[1]
+
+                    # 2009 directions:
+                    # WRF1 = North
+                    # WRF2 = East
+                    # WRF3 = Northeast
+                    # WRF4 = Southeast
+                    #
+                    #Internal PRO directions
+                    # WRF1 = North
+                    # WRF2 = East
+                    # WRF3 = Northeast
+                    # WRF4 = Southeast
+                    # WRF5 = South
+                    # WRF6 = West
+                    # WRF7 = Southwest
+                    # WRF8 = Northwest
+
+                    wrf1 = row[2]
+                    wrf2 = row[3]
+                    wrf3 = row[4]
+                    wrf4 = row[5]
+
+                    normalized_row = [
+                        grid_id,
+                        arf,
+                        wrf1,       # Internal WRF1 - North
+                        wrf2,       # Internal WRF2 - East
+                        0.0,        # Internal WRF3 - South
+                        0.0,        # Internal WRF4 - West
+                        wrf3,       # Internal WRF5 - Northeast
+                        wrf4,       # Internal WRF6 - Southeast
+                        0.0,        # Internal WRF7 - Southwest
+                        0.0,        # Internal WRF8 - Northwest
+                    ]
+
+                    data["PB"].append(normalized_row)
+
+        if is_pro:
+            self.fix_row_size(head, 1)
+        else:
+            head = [0.0]
+
         return head, data
 
     def parse_mult(self):
