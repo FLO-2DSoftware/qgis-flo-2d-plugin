@@ -589,7 +589,7 @@ class ParseDAT(object):
             toler_rows = self.toler_rows_2009
 
         for row, values in zip(toler_rows, lines):
-            results.update(dict(zip(row, values)))
+            results.update(dict(zip_longest(row, values)))
 
         return results
 
