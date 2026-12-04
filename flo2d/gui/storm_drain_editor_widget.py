@@ -4857,7 +4857,7 @@ class StormDrainEditorWidget(qtBaseClass, uiDialog):
                     return
 
                 if intersection:
-                    with open(RPT_file) as f:
+                    with open(RPT_file, "r", encoding="cp1252") as f:
                         if not intersection in f.read():
                             self.uc.bar_error("Link " + intersection + " not found in file " + RPT_file)
                             self.uc.log_info("WARNING 111123.1742: Link " + intersection + " not found in file\n\n" + RPT_file +
@@ -4870,7 +4870,7 @@ class StormDrainEditorWidget(qtBaseClass, uiDialog):
                     QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
 
                     pd = ParseDAT()
-                    par = pd.single_parser(RPT_file)
+                    par = pd.single_parser(RPT_file, "cp1252")
 
                     previous = []
                     units = "CMS"
@@ -5028,21 +5028,198 @@ class StormDrainEditorWidget(qtBaseClass, uiDialog):
         processed_results_file = self.gutils.get_cont_par("SCENARIOS_RESULTS")
         use_prs = self.gutils.get_cont_par("USE_SCENARIOS")
 
-        # try:
+        try:
 
-        if use_prs == '1' and os.path.exists(processed_results_file):
-            results_file = processed_results_file
-            units = "CMS" if self.gutils.get_cont_par("METRIC") == "1" else "CFS"
-            # try:
-            with h5py.File(processed_results_file, 'r') as hdf:
+            if use_prs == '1' and os.path.exists(processed_results_file):
+                results_file = processed_results_file
+                units = "CMS" if self.gutils.get_cont_par("METRIC") == "1" else "CFS"
+                # try:
+                with h5py.File(processed_results_file, 'r') as hdf:
 
-                time_series = hdf[f"Scenario 1/Storm Drain/Time Series"][:]
-                # Convert byte strings back to regular strings
+                    time_series = hdf[f"Scenario 1/Storm Drain/Time Series"][:]
+                    # Convert byte strings back to regular strings
+                    day = 0
+                    previousHour = -1
+                    hours_lst = []
+                    for row in time_series:
+                        time = row[1].decode("utf-8")
+                        currentHour, minutes, seconds = time.split(":")
+                        currentHour = int(currentHour)
+                        minutes = int(minutes) / 60
+                        seconds = int(seconds) / 3600
+                        if currentHour < previousHour:
+                            day = day + 24
+                        previousHour = currentHour
+                        hour = day + currentHour + minutes + seconds
+                        hours_lst.append(hour)
+
+                    for j in range(1, 6):
+
+                        ScenariostimeSeries = []
+                        SWMMQINtimeSeries = []
+                        SWMMOUTFINtimeSeries = []
+
+                        # Check if the node exists
+                        node_path = f"Scenario {j}/Storm Drain/Nodes/{intersection}"
+                        swmmqin_path = f"Scenario {j}/Storm Drain/SWMMQIN/{intersection}"
+                        swmmoutfin_path = f"Scenario {j}/Storm Drain/SWMMOUTFIN/{grid}"
+                        if node_path in hdf:
+                            # Read the node data
+                            node_data = hdf[node_path][:]
+
+                            node_data = [list(map(float, row)) for row in node_data]
+
+                            # Combine time series with node data
+                            for i, row in enumerate(node_data):
+                                try:
+                                    row.insert(0, hours_lst[i])
+                                    ScenariostimeSeries.append(row)
+                                except:
+                                    pass
+
+                            RPT_dict[f'Scenario {j}'] = ScenariostimeSeries
+
+                        if swmmqin_path in hdf:
+                            # Read the node data
+                            swmmqin_data = hdf[swmmqin_path][:]
+                            swmmqin_data = [list(map(float, row)) for row in swmmqin_data]
+                            # Combine time series with node data
+                            for i, row in enumerate(swmmqin_data):
+                                # row.insert(0, hours_lst[i])
+                                SWMMQINtimeSeries.append(row)
+
+                            SWMMQIN_dict[f'Scenario {j}'] = SWMMQINtimeSeries
+
+                        if swmmoutfin_path in hdf:
+                            # Read the node data
+                            swmmoutfin_data = hdf[swmmoutfin_path][:]
+                            swmmoutfin_data = [list(map(float, row)) for row in swmmoutfin_data]
+                            # Combine time series with node data
+                            for i, row in enumerate(swmmoutfin_data):
+                                # row.insert(0, hours_lst[i])
+                                SWMMOUTFINtimeSeries.append(row)
+
+                            SWMMOUTFIN_dict[f'Scenario {j}'] = SWMMOUTFINtimeSeries
+
+                # except Exception as e:
+                #     self.uc.log_info(f"Error reading the processed results file {processed_results_file}: {e}")
+                #     self.uc.bar_error(f"Error reading the processed results file {processed_results_file}")
+                #     return
+
+                self.uc.bar_info(f"Reading scenarios processed results from {processed_results_file}")
+                self.uc.log_info(f"Reading scenarios processed results from {processed_results_file}")
+
+                # Plot discharge graph:
+                # self.uc.log_info(f"{SWMMQIN_dict}")
+                self.uc.log_info(f"{SWMMOUTFIN_dict}")
+                self.uc.bar_info("Discharge for " + intersection + " from file  '" + results_file + "'")
+                self.show_discharge_table_and_plot_scenarios(intersection, units, RPT_dict, SWMMQIN_dict, SWMMOUTFIN_dict, sd_type)
+
+                # else:
+                #     QApplication.restoreOverrideCursor()
+                #     self.uc.bar_error("No time series found in file " + RPT_file + " for node " + intersection)
+                #     self.uc.log_info("No time series found in file " + RPT_file + " for node " + intersection)
+
+                QApplication.restoreOverrideCursor()
+                return True
+
+            else:
+                # Check if there is an RPT file on the FLO-2D QSettings
+                RPT_file = GDS_dir + r"\swmm.RPT"
+                # Check if there is an RPT file on the export folder
+                if not os.path.isfile(RPT_file):
+                    self.uc.bar_warn("No swmm.RPT file found. Please ensure the simulation has completed and verify the project export folder.")
+                    return
+
+                # Check if the swmm.RPT has data on it
+                if os.path.getsize(RPT_file) == 0:
+                    QApplication.restoreOverrideCursor()
+                    self.uc.bar_warn("File  '" + os.path.basename(RPT_file) + "'  is empty!")
+                    self.uc.bar_warn("WARNING 111123.1744: File  '" + os.path.basename(RPT_file) + "'  is empty!\n" +
+                                        "Select a valid .RPT file.")
+                    return
+
+                results_file = RPT_file
+
+                if intersection:
+                    with open(RPT_file, "r", encoding="cp1252") as f:
+                        if not intersection in f.read():
+                            self.uc.bar_error("Node " + intersection + " not found in file " + RPT_file)
+                            # QApplication.restoreOverrideCursor()
+                            self.uc.log_info("WARNING 111123.1742: Node " + intersection + " not found in file\n\n" + RPT_file +
+                                                "\n\nSelect a valid .RPT file.")
+                            return
+
+                data = OrderedDict()
+                # Read RPT file.
+                try:
+
+                    SWMMQINtimeSeries = []
+                    SWMMOUTFINtimeSeries = []
+
+                    QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
+
+                    pd = ParseDAT()
+                    par = pd.single_parser(RPT_file, "cp1252")
+
+                    previous = []
+                    units = "CMS"
+                    for row in par:
+                        if "Flow" in row and "Units" in row:
+                            units = "CMS" if "CMS" in row else "CFS" if "CFS" in row else "CMS"
+                        if previous:
+                            cell = previous[2]
+                            for _ in range(3):
+                                next(par)
+                        if "<<<" in row and "Node" in row:
+                            cell = row[2]
+                            for _ in range(4):
+                                next(par)
+                        if previous or ("<<<" in row and "Node" in row):
+                            previous = []
+                            data[cell] = []
+                            for row2 in par:
+                                if "<<<" in row2 and "Node" in row2:
+                                    previous = row2
+                                    break
+                                if row2:
+                                    if len(row2) == 6:
+                                        data[cell].append(list(row2))
+                                    else:
+                                        break
+
+                    if data:
+                        if intersection is False:
+                            intersection = next(iter(data.items()))[0]
+                        if not intersection in data:
+                            QApplication.restoreOverrideCursor()
+                            self.plot.clear()
+                            self.tview.model().setRowCount(0)
+                            self.uc.bar_error("Node " + intersection + " not found in file  '" + RPT_file + "'")
+
+                            QApplication.restoreOverrideCursor()
+                            self.uc.log_info(
+                                "WARNING 111123.1743: Node " + intersection + " not found in file\n\n" + RPT_file +
+                                "\n\nSelect a valid .RPT file.")
+                            return
+
+                except Exception as e:
+                    QApplication.restoreOverrideCursor()
+                    self.uc.bar_error("Reading .RPT file failed!")
+                    self.uc.log_info("Reading .RPT file failed!")
+                    return False
+
+                node_series = data[intersection]
                 day = 0
                 previousHour = -1
-                hours_lst = []
-                for row in time_series:
-                    time = row[1].decode("utf-8")
+                RPTtimeSeries = []
+
+                for nextTime in node_series:
+                    time = nextTime[1]
+                    inflow = float(nextTime[2])
+                    flooding = float(nextTime[3])
+                    depth = float(nextTime[4])
+                    head = float(nextTime[5])
                     currentHour, minutes, seconds = time.split(":")
                     currentHour = int(currentHour)
                     minutes = int(minutes) / 60
@@ -5051,239 +5228,62 @@ class StormDrainEditorWidget(qtBaseClass, uiDialog):
                         day = day + 24
                     previousHour = currentHour
                     hour = day + currentHour + minutes + seconds
-                    hours_lst.append(hour)
+                    RPTtimeSeries.append([hour, inflow, flooding, depth, head])
 
-                for j in range(1, 6):
-
-                    ScenariostimeSeries = []
-                    SWMMQINtimeSeries = []
-                    SWMMOUTFINtimeSeries = []
-
-                    # Check if the node exists
-                    node_path = f"Scenario {j}/Storm Drain/Nodes/{intersection}"
-                    swmmqin_path = f"Scenario {j}/Storm Drain/SWMMQIN/{intersection}"
-                    swmmoutfin_path = f"Scenario {j}/Storm Drain/SWMMOUTFIN/{grid}"
-                    if node_path in hdf:
-                        # Read the node data
-                        node_data = hdf[node_path][:]
-
-                        node_data = [list(map(float, row)) for row in node_data]
-
-                        # Combine time series with node data
-                        for i, row in enumerate(node_data):
-                            try:
-                                row.insert(0, hours_lst[i])
-                                ScenariostimeSeries.append(row)
-                            except:
-                                pass
-
-                        RPT_dict[f'Scenario {j}'] = ScenariostimeSeries
-
-                    if swmmqin_path in hdf:
-                        # Read the node data
-                        swmmqin_data = hdf[swmmqin_path][:]
-                        swmmqin_data = [list(map(float, row)) for row in swmmqin_data]
-                        # Combine time series with node data
-                        for i, row in enumerate(swmmqin_data):
-                            # row.insert(0, hours_lst[i])
-                            SWMMQINtimeSeries.append(row)
-
-                        SWMMQIN_dict[f'Scenario {j}'] = SWMMQINtimeSeries
-
-                    if swmmoutfin_path in hdf:
-                        # Read the node data
-                        swmmoutfin_data = hdf[swmmoutfin_path][:]
-                        swmmoutfin_data = [list(map(float, row)) for row in swmmoutfin_data]
-                        # Combine time series with node data
-                        for i, row in enumerate(swmmoutfin_data):
-                            # row.insert(0, hours_lst[i])
-                            SWMMOUTFINtimeSeries.append(row)
-
-                        SWMMOUTFIN_dict[f'Scenario {j}'] = SWMMOUTFINtimeSeries
-
-            # except Exception as e:
-            #     self.uc.log_info(f"Error reading the processed results file {processed_results_file}: {e}")
-            #     self.uc.bar_error(f"Error reading the processed results file {processed_results_file}")
-            #     return
-
-            self.uc.bar_info(f"Reading scenarios processed results from {processed_results_file}")
-            self.uc.log_info(f"Reading scenarios processed results from {processed_results_file}")
-
-            # Plot discharge graph:
-            # self.uc.log_info(f"{SWMMQIN_dict}")
-            self.uc.log_info(f"{SWMMOUTFIN_dict}")
-            self.uc.bar_info("Discharge for " + intersection + " from file  '" + results_file + "'")
-            self.show_discharge_table_and_plot_scenarios(intersection, units, RPT_dict, SWMMQIN_dict, SWMMOUTFIN_dict, sd_type)
-
-            # else:
-            #     QApplication.restoreOverrideCursor()
-            #     self.uc.bar_error("No time series found in file " + RPT_file + " for node " + intersection)
-            #     self.uc.log_info("No time series found in file " + RPT_file + " for node " + intersection)
-
-            QApplication.restoreOverrideCursor()
-            return True
-
-        else:
-            # Check if there is an RPT file on the FLO-2D QSettings
-            RPT_file = GDS_dir + r"\swmm.RPT"
-            # Check if there is an RPT file on the export folder
-            if not os.path.isfile(RPT_file):
-                self.uc.bar_warn("No swmm.RPT file found. Please ensure the simulation has completed and verify the project export folder.")
-                return
-
-            # Check if the swmm.RPT has data on it
-            if os.path.getsize(RPT_file) == 0:
-                QApplication.restoreOverrideCursor()
-                self.uc.bar_warn("File  '" + os.path.basename(RPT_file) + "'  is empty!")
-                self.uc.bar_warn("WARNING 111123.1744: File  '" + os.path.basename(RPT_file) + "'  is empty!\n" +
-                                    "Select a valid .RPT file.")
-                return
-
-            results_file = RPT_file
-
-            if intersection:
-                with open(RPT_file) as f:
-                    if not intersection in f.read():
-                        self.uc.bar_error("Node " + intersection + " not found in file " + RPT_file)
-                        # QApplication.restoreOverrideCursor()
-                        self.uc.log_info("WARNING 111123.1742: Node " + intersection + " not found in file\n\n" + RPT_file +
-                                            "\n\nSelect a valid .RPT file.")
-                        return
-
-            data = OrderedDict()
-            # Read RPT file.
-            try:
-
-                SWMMQINtimeSeries = []
-                SWMMOUTFINtimeSeries = []
-
-                QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
-
-                pd = ParseDAT()
-                par = pd.single_parser(RPT_file)
-
-                previous = []
-                units = "CMS"
-                for row in par:
-                    if "Flow" in row and "Units" in row:
-                        units = "CMS" if "CMS" in row else "CFS" if "CFS" in row else "CMS"
-                    if previous:
-                        cell = previous[2]
-                        for _ in range(3):
-                            next(par)
-                    if "<<<" in row and "Node" in row:
-                        cell = row[2]
-                        for _ in range(4):
-                            next(par)
-                    if previous or ("<<<" in row and "Node" in row):
-                        previous = []
-                        data[cell] = []
-                        for row2 in par:
-                            if "<<<" in row2 and "Node" in row2:
-                                previous = row2
-                                break
-                            if row2:
-                                if len(row2) == 6:
-                                    data[cell].append(list(row2))
-                                else:
-                                    break
-
-                if data:
-                    if intersection is False:
-                        intersection = next(iter(data.items()))[0]
-                    if not intersection in data:
-                        QApplication.restoreOverrideCursor()
-                        self.plot.clear()
-                        self.tview.model().setRowCount(0)
-                        self.uc.bar_error("Node " + intersection + " not found in file  '" + RPT_file + "'")
-
-                        QApplication.restoreOverrideCursor()
-                        self.uc.log_info(
-                            "WARNING 111123.1743: Node " + intersection + " not found in file\n\n" + RPT_file +
-                            "\n\nSelect a valid .RPT file.")
-                        return
-
-            except Exception as e:
-                QApplication.restoreOverrideCursor()
-                self.uc.bar_error("Reading .RPT file failed!")
-                self.uc.log_info("Reading .RPT file failed!")
-                return False
-
-            node_series = data[intersection]
-            day = 0
-            previousHour = -1
-            RPTtimeSeries = []
-
-            for nextTime in node_series:
-                time = nextTime[1]
-                inflow = float(nextTime[2])
-                flooding = float(nextTime[3])
-                depth = float(nextTime[4])
-                head = float(nextTime[5])
-                currentHour, minutes, seconds = time.split(":")
-                currentHour = int(currentHour)
-                minutes = int(minutes) / 60
-                seconds = int(seconds) / 3600
-                if currentHour < previousHour:
-                    day = day + 24
-                previousHour = currentHour
-                hour = day + currentHour + minutes + seconds
-                RPTtimeSeries.append([hour, inflow, flooding, depth, head])
-
-            # See if there are aditional .DAT files with SD data:
-            SWMMQIN_file = GDS_dir + r"\SWMMQIN.OUT"
-            if not os.path.isfile(SWMMQIN_file):
-                self.uc.bar_info("There is no SWMMQIN.OUT file")
-                self.uc.log_info("There is no SWMMQIN.OUT file")
-            else:
-                inflow_discharge_to_SD = self.get_SWMMQIN(SWMMQIN_file)
-                if intersection in inflow_discharge_to_SD:
-                    node_series = inflow_discharge_to_SD[intersection]
-
-                    for nextTime in node_series:
-                        hour = float(nextTime[0])
-                        discharge = float(nextTime[1])
-                        return_flow = float(nextTime[2])
-                        SWMMQINtimeSeries.append([hour, discharge, return_flow])
-
-            SWMMOUTFIN_file = GDS_dir + r"\SWMMOUTFIN.OUT"
-            if not os.path.isfile(SWMMOUTFIN_file):
-                self.uc.bar_info("There is no SWMMOUTFIN.OUT file")
-                self.uc.log_info("There is no SWMMOUTFIN.OUT file")
-            else:
-                outfall_discharge_to_FLO_2D = self.get_SWMMOUTFIN(SWMMOUTFIN_file)
-                grid_sql = "SELECT grid FROM user_swmm_outlets WHERE name = ?;"
-                grid = self.gutils.execute(grid_sql, (intersection,)).fetchone()
-                if grid:
-                    grid = str(grid[0])
-                    if grid in outfall_discharge_to_FLO_2D:
-                        node_series = outfall_discharge_to_FLO_2D[grid]
+                # See if there are aditional .DAT files with SD data:
+                SWMMQIN_file = GDS_dir + r"\SWMMQIN.OUT"
+                if not os.path.isfile(SWMMQIN_file):
+                    self.uc.bar_info("There is no SWMMQIN.OUT file")
+                    self.uc.log_info("There is no SWMMQIN.OUT file")
+                else:
+                    inflow_discharge_to_SD = self.get_SWMMQIN(SWMMQIN_file)
+                    if intersection in inflow_discharge_to_SD:
+                        node_series = inflow_discharge_to_SD[intersection]
 
                         for nextTime in node_series:
                             hour = float(nextTime[0])
                             discharge = float(nextTime[1])
-                            SWMMOUTFINtimeSeries.append([hour, discharge])
+                            return_flow = float(nextTime[2])
+                            SWMMQINtimeSeries.append([hour, discharge, return_flow])
 
-                        else:
-                            self.uc.bar_info("Grid " + grid + " not found in Storm Drain Outfalls!")
+                SWMMOUTFIN_file = GDS_dir + r"\SWMMOUTFIN.OUT"
+                if not os.path.isfile(SWMMOUTFIN_file):
+                    self.uc.bar_info("There is no SWMMOUTFIN.OUT file")
+                    self.uc.log_info("There is no SWMMOUTFIN.OUT file")
+                else:
+                    outfall_discharge_to_FLO_2D = self.get_SWMMOUTFIN(SWMMOUTFIN_file)
+                    grid_sql = "SELECT grid FROM user_swmm_outlets WHERE name = ?;"
+                    grid = self.gutils.execute(grid_sql, (intersection,)).fetchone()
+                    if grid:
+                        grid = str(grid[0])
+                        if grid in outfall_discharge_to_FLO_2D:
+                            node_series = outfall_discharge_to_FLO_2D[grid]
 
-            # Plot discharge graph:
-            self.uc.bar_info("Discharge for " + intersection + " from file  '" + results_file + "'")
-            self.show_discharge_table_and_plot(intersection, units, RPTtimeSeries,
-                                               SWMMQINtimeSeries,
-                                               SWMMOUTFINtimeSeries, sd_type)
+                            for nextTime in node_series:
+                                hour = float(nextTime[0])
+                                discharge = float(nextTime[1])
+                                SWMMOUTFINtimeSeries.append([hour, discharge])
 
+                            else:
+                                self.uc.bar_info("Grid " + grid + " not found in Storm Drain Outfalls!")
+
+                # Plot discharge graph:
+                self.uc.bar_info("Discharge for " + intersection + " from file  '" + results_file + "'")
+                self.show_discharge_table_and_plot(intersection, units, RPTtimeSeries,
+                                                   SWMMQINtimeSeries,
+                                                   SWMMOUTFINtimeSeries, sd_type)
+
+                QApplication.restoreOverrideCursor()
+                return True
+
+        except Exception as e:
             QApplication.restoreOverrideCursor()
-            return True
+            self.uc.bar_error("Error while creating the plots!")
+            self.uc.log_info("Error while creating the plots!")
+            return False
 
-        # except Exception as e:
-        #     QApplication.restoreOverrideCursor()
-        #     self.uc.bar_error("Error while creating the plots!")
-        #     self.uc.log_info("Error while creating the plots!")
-        #     return False
-        #
-        # finally:
-        #     QApplication.restoreOverrideCursor()
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def block_saving(self):
         model = self.tview.model()
