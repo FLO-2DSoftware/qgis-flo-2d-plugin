@@ -1677,7 +1677,7 @@ def modify_elevation(gutils, grid, elev):
             gutils.con.commit()
 
 
-def evaluate_arfwrf(gutils, grid, areas):
+def evaluate_arfwrf(gutils, grid, areas, append):
     """
     Calculating and inserting ARF and WRF values into 'blocked_cells' table.
 
@@ -1697,12 +1697,14 @@ def evaluate_arfwrf(gutils, grid, areas):
     """
     try:
         nulls = 0
-        del_cells = "DELETE FROM blocked_cells;"
+        if not append:
+            del_cells = "DELETE FROM blocked_cells;"
+            gutils.execute(del_cells)
+
         qry_cells = [
             """INSERT INTO blocked_cells (geom, grid_fid, area_fid, arf, wrf1, wrf2, wrf3, wrf4, wrf5, wrf6, wrf7, wrf8) VALUES""",
             12,
         ]
-        gutils.execute(del_cells)
 
         for row, was_null in calculate_arfwrf(grid, areas):
             # "row" is a tuple like  (u'Point (368257 1185586)', 1075L, 1L, 0.06, 0.0, 1.0, 0.0, 0.0, 0.14, 0.32, 0.0, 0.0)
