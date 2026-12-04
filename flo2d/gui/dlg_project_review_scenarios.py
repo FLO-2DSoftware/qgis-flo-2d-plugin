@@ -714,7 +714,7 @@ class ProjectReviewScenariosDialog(qtBaseClass, uiDialog):
                 data = []  # Dates
                 time = []  # Times
 
-                with open(swmm_rpt, 'r') as file:
+                with open(swmm_rpt, 'r', encoding="cp1252") as file:
                     for line in file:
                         # Detect end of relevant section
                         if re.match(r'  Analysis begun', line):
