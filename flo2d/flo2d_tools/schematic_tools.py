@@ -1101,6 +1101,41 @@ class ChannelsSchematizer(GeoPackageUtils):
         cross_sections.sort(key=lambda cs: line.lineLocatePoint(cs.geometry().nearestPoint(line)))
         return cross_sections
 
+    def validate_left_bank_xs_intersections(self, left_bank_feature):
+        """Check that each xs intersects the Left Bank only once"""
+        left_bank_geom = left_bank_feature.geometry()
+        for xs in self.xsections_feats.values():
+            xs_geom = xs.geometry()
+            if not xs_geom.intersects(left_bank_geom):
+                continue
+            intersection = xs_geom.intersection(left_bank_geom)
+            if intersection.isEmpty():
+                continue
+            if intersection.type() == QgsWkbTypes.PointGeometry:
+                if intersection.isMultipart():
+                    point_count = len(intersection.asMultipoint())
+                else:
+                    point_count = 1
+            elif intersection.type() == QgsWkbTypes.LineGeometry:
+                # The cross section overlaps the bank line
+                point_count = 2
+            else:
+                # Handle unexpected geometry types separately
+                continue
+            if point_count > 1:
+                xs_name = xs.attribute("name")
+                if xs_name in (None, NULL) or not str(xs_name).strip():
+                    xs_name = xs.i()
+                msg = (
+                    "ERROR CH-003: Cross section ({}) intersects left bank ({}) more than once."
+                ).format(xs_name, left_bank_feature.id())
+                self.user_xsections_lyr.selectByIds([xs.id()])
+                self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
+                self.uc.show_warn(msg)
+                self.uc.log_info(msg)
+                raise Exception(msg)
+
+
     def create_schematized_channel_segments_aka_left_banks(self):
         """
         Schematizing banks and cross section.
@@ -1171,7 +1206,10 @@ class ChannelsSchematizer(GeoPackageUtils):
         self.set_xs_features()  # Creates self.xsections_feats and self.xs_index of the user cross sections.
         feat_xs = []
         found_right_bank_feature_id = []
+        right_bank_mismatch_details = {} # Stores cross-section intersection mismatches for unused right banks.
         for left_bank_feature in self.user_lbank_lyr.getFeatures():  # For each channel segment.
+            # Detect cross sections that intersect the left bank more than once.
+            self.validate_left_bank_xs_intersections(left_bank_feature)
             # Getting sorted cross section
             sorted_xs = self.get_sorted_xs(
                 left_bank_feature
@@ -1190,7 +1228,7 @@ class ChannelsSchematizer(GeoPackageUtils):
                 msg = "WARNING 060319.1829: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
                 msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
                 self.uc.show_warn(msg)
-                raise Exception
+                raise Exception(msg)
 
             # Now search for a right bank segment that intersect same cross sections
             right_bank_feature = QgsFeature()
@@ -1198,14 +1236,20 @@ class ChannelsSchematizer(GeoPackageUtils):
                 if rb.id() in found_right_bank_feature_id:
                     continue
                 intersected_cross_section = self.get_sorted_xs(rb)
-                # Check if are the same cross sections
+
+                left_xs_ids = [xs.id() for xs in sorted_xs]
+                right_xs_ids = [xs.id() for xs in intersected_cross_section]
+
+                # Check if they are the same cross sections
                 if len(intersected_cross_section) != len(sorted_xs):
-                    continue
-                is_same_cross_sections = True
-                for i in range(0, len(intersected_cross_section) - 1):
-                    is_same_cross_sections &= intersected_cross_section[i].id() == sorted_xs[i].id()
-                    if not is_same_cross_sections:
-                        break
+                    is_same_cross_sections = False
+                else:
+                    is_same_cross_sections = True
+
+                    for i in range(len(intersected_cross_section)):
+                        is_same_cross_sections &= intersected_cross_section[i].id() == sorted_xs[i].id()
+                        if not is_same_cross_sections:
+                            break
 
                 if is_same_cross_sections:
                     # we've got the good one
@@ -1214,13 +1258,29 @@ class ChannelsSchematizer(GeoPackageUtils):
                     found_right_bank_feature_id.append(right_bank_feature.id())
                     break
 
+                # Collect mismatch information for diagnostic purposes
+                missing_from_right = [xs for xs in sorted_xs if xs.id() not in right_xs_ids] # Cross-sections intersecting the left bank but not the right bank.
+                missing_from_left = [xs for xs in intersected_cross_section if xs.id() not in left_xs_ids] # Cross-sections intersecting the right bank but not the left bank.
+                shared_count = len(set(left_xs_ids) & set(right_xs_ids)) # Count the cross-sections shared by both banks.
+                previous = right_bank_mismatch_details.get(rb.id()) # Retrieve previously stored mismatch details for this right bank.
+
+                # Store the first comparison or replace it if the current one
+                # has more shared cross-sections.
+                if previous is None or shared_count > previous["shared_count"]:
+                    right_bank_mismatch_details[rb.id()] = {
+                        "left_bank_fid": left_bank_feature.attribute("fid"),
+                        "missing_from_right": missing_from_right,
+                        "missing_from_left": missing_from_left,
+                        "shared_count": shared_count,
+                    }
+
             if right_bank_feature.isValid():
                 line_start = QgsPointXY(right_bank_feature.geometry().vertexAt(0))
                 last_index = len(first_xs.geometry().asPolyline()) - 1
                 xs_end = QgsPointXY(first_xs.geometry().vertexAt(last_index))
 
                 if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_end.x(), xs_end.y()):
-                    msg = "WARNING 060319.1823: Right bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
+                    msg = "ERROR CH-001: Right bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
                     msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
                     expression = "{} = '{}'".format('name', first_xs.attributes()[3])
                     features = self.user_xsections_lyr.getFeatures(expression)
@@ -1230,7 +1290,7 @@ class ChannelsSchematizer(GeoPackageUtils):
                         break
                     self.uc.show_warn(msg)
                     self.uc.log_info(msg)
-                    raise Exception
+                    raise Exception(msg)
 
             feat_xs.append((left_bank_feature, right_bank_feature, sorted_xs))
             for xs in sorted_xs:
@@ -1243,13 +1303,44 @@ class ChannelsSchematizer(GeoPackageUtils):
                 if rb.id() not in found_right_bank_feature_id:
                     rb_not_used.append(rb.id())
             ids_adjusted = ' - '.join([str(id) for id in rb_not_used])
-            message = f"WARNING 060319.1633: The following right bank(s) were not used: \n\n" \
-                      f"FID {ids_adjusted}\n\n" \
-                      f"Schematize channel will continue but check your user layers."
+            message = (
+                "ERROR CH-002: The following right bank(s) were not used: \n\n"
+                f"FID {ids_adjusted}\n"
+            )
+            for rb_fid in rb_not_used:
+                details = right_bank_mismatch_details.get(rb_fid)
+
+                if not details:
+                    continue
+                message += f"\nRight bank FID {rb_fid}:\n"
+                if details["missing_from_right"]:
+                    xs_names = [
+                        str(xs.attribute("name"))
+                        if xs.attribute("name") not in (None, NULL)
+                        else str(xs.id())
+                        for xs in details["missing_from_right"]
+                    ]
+                    message += " - Cross Section(s) not intersecting the right bank: " + ", ".join(xs_names) + "\n"
+
+                if details["missing_from_left"]:
+                    xs_names = [
+                        str(xs.attribute("name"))
+                        if xs.attribute("name") not in (None, NULL)
+                        else str(xs.id())
+                        for xs in details["missing_from_left"]
+                    ]
+                    message += " - Cross Section(s) not intersecting the left bank: " + ", ".join(xs_names) + "\n"
+
+                if not details["missing_from_right"] and not details["missing_from_left"]:
+                    message += " - Cross section IDs are the same, but their order differs.\n"
+
+            message += "\nPlease check your user layers and try again."
+
             self.uc.show_warn(message)
             self.uc.log_info(message)
             self.user_rbank_lyr.selectByIds([rb_not_used[0]])
             self.iface.mapCanvas().zoomToSelected(self.user_rbank_lyr)
+            raise Exception(message)
 
         # schematized banks (left bank and right bank if exists and is valid)
         self.clear_tables("chan", "chan_elems", "rbank", "chan_confluences")

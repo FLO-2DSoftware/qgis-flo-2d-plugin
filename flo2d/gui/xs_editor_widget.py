@@ -161,7 +161,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         self.user_xs_lyr.geometryChanged.connect(self.xs_feature_changed)
         self.user_xs_lyr.attributeValueChanged.connect(self.xs_feature_changed)
 
-        self.user_xs_lyr.afterCommitChanges.connect(lambda: self.populate_xsec_cbo(show_last_edited=True))
+        self.user_xs_lyr.afterCommitChanges.connect(self.after_commit_changes)
         self.user_xs_lyr.selectionChanged.connect(self.switch2selected)
 
     def setup_connection(self):
@@ -239,6 +239,8 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         except:
             return
 
+    def after_commit_changes(self):
+        self.populate_xsec_cbo(show_last_edited=True)                                   
     def populate_xsec_cbo(self, fid=None, show_last_edited=False):
         """
         Populate xsection combo.
@@ -756,20 +758,17 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             cs.create_schematized_channels()
         except Exception as e:
+            error_message = str(e)
+
+            if error_message.startswith(("ERROR CH-001:", "ERROR CH-002:", "ERROR CH-003:")):
+                return
+
             self.uc.log_info(traceback.format_exc())
+
             self.uc.show_error(
-                "ERROR 060319.1611: Schematizing left bank lines failed !\n"
-                "Please check your User Layers.\n\n"
-                "Check that:\n\n"
-                "   * For each User Left Bank line, the first cross section is\n"
-                "     defined starting in the first grid cell.\n\n"
-                "   * Each User Left Bank line has at least 2 cross sections\n"
-                "     crossing it.\n\n"
-                "   * All cross sections associated to a User Left Bank line\n"
-                "     intersects (crossover) it.\n\n"
-                "   * Two or more cross sections cannot start/end \n"
-                "     on the same cell."
-                "\n_________________________________________________",
+                "ERROR 060319.1611: Channel schematization failed.\n\n"
+                "An unexpected error occurred while schematizing channels.\n\n"
+                "Please check your User Layers and log for details.",
                 e,
             )
             return
