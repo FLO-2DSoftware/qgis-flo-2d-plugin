@@ -154,7 +154,8 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
             s = QSettings()
             s.setValue("FLO-2D/lastGdsDir", project_dir)
             s.setValue("FLO-2D/last_flopro", flo2d_dir)
-            self.f2d_widget.setup_project_folder()
+            if self.f2d_widget:
+                self.f2d_widget.setup_project_folder()
 
             if project_dir != "" and flo2d_dir != "":
                 s.setValue("FLO-2D/run_settings", True)
