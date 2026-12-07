@@ -963,7 +963,7 @@ class Flo2D(object):
                         crs.createFromProj(proj)
                     cell_size = self.gutils.grid_cell_size()
                     # create new geopackage TODO: This should be on the geopackage_utils and not on the settings
-                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
                     dlg_settings.create_db(new_gpkg_path, crs)
                     # disconnect from the outdated geopackage
                     database_disconnect(self.con)
@@ -1077,7 +1077,7 @@ class Flo2D(object):
             if not self.project.read(uri):
 
                 QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
-                dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+                dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
                 if not dlg_settings.connect(gpkg_path):
                     return
                 self.con = dlg_settings.con
@@ -1506,7 +1506,7 @@ class Flo2D(object):
                 if answer == self.uc.msgbox_button("Yes"):
                     QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
                     QApplication.processEvents()
-                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
                     if not dlg_settings.connect(old_gpkg):
                         return
                     self.con = dlg_settings.con
@@ -1534,7 +1534,7 @@ class Flo2D(object):
                 if answer == self.uc.msgbox_button("Yes"):
                     QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
                     QApplication.processEvents()
-                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+                    dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
                     if not dlg_settings.connect(new_gpkg):
                         return
                     self.con = dlg_settings.con
@@ -1574,7 +1574,7 @@ class Flo2D(object):
                 self.new_gpkg = gpkg_path
                 QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
                 QApplication.processEvents()
-                dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils)
+                dlg_settings = SettingsDialog(self.con, self.iface, self.lyrs, self.gutils, self)
                 if not dlg_settings.connect(new_gpkg):
                     return
                 self.con = dlg_settings.con
