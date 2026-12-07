@@ -51,8 +51,8 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
     def set_previous_paths(self, title):
         self.setWindowTitle(title)
         s = QSettings()
-        flo2d_dir = s.value("FLO-2D/last_flopro", "")
-        project_dir = last_dir = s.value("FLO-2D/lastGdsDir", "")
+        flo2d_dir = self.find_flopro_directory()
+        project_dir = s.value("FLO-2D/lastGdsDir", "")
         self.flo2d_le.setText(flo2d_dir)
         self.project_le.setText(project_dir)
 
@@ -85,6 +85,24 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
 
     def get_parameters(self):
         return self.flo2d_le.text(), self.project_le.text()
+
+    def find_flopro_directory(self):
+        """Find the FLO-2D PRO installation directory"""
+        s = QSettings()
+        # Check the previously saved installation path first
+        saved_dir = s.value("FLO-2D/last_flopro", "")
+        if saved_dir and os.path.isfile(os.path.join(saved_dir, "FLOPRO.exe")):
+            return saved_dir
+        # Check common installation locations.
+        candidates = [
+            r"C:\Program Files (x86)\FLO-2D PRO",
+            r"C:\Program Files\FLO-2D PRO",
+            r"C:\FLO-2D PRO",
+        ]
+        for directory in candidates:
+            if os.path.isfile(os.path.join(directory, "FLOPRO.exe")):
+                return directory
+        return ""
 
     def debug_run(self):
         try:
