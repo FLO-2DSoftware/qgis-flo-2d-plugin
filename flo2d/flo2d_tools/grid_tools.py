@@ -1702,7 +1702,7 @@ def evaluate_arfwrf(gutils, grid, areas, append):
             gutils.execute(del_cells)
 
         qry_cells = [
-            """INSERT INTO blocked_cells (geom, grid_fid, area_fid, arf, wrf1, wrf2, wrf3, wrf4, wrf5, wrf6, wrf7, wrf8) VALUES""",
+            """INSERT OR REPLACE INTO blocked_cells (geom, grid_fid, area_fid, arf, wrf1, wrf2, wrf3, wrf4, wrf5, wrf6, wrf7, wrf8) VALUES""",
             12,
         ]
 
