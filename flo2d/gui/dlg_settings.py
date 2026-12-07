@@ -240,8 +240,9 @@ class SettingsDialog(qtBaseClass, uiDialog):
             )
         if not gpkg_path:
             return
-        else:
-            pass
+        # Use the GeoPackage directory as the default Project Folder.
+        project_dir = os.path.dirname(os.path.abspath(gpkg_path))
+        s.setValue("FLO-2D/lastGdsDir", project_dir)
 
         s.setValue("FLO-2D/lastGpkgDir", os.path.dirname(gpkg_path))
         start_time = time.time()
