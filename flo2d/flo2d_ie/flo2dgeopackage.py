@@ -4549,6 +4549,8 @@ class Flo2dGeoPackage(GeoPackageUtils):
         try:
             self.clear_tables("mult", "mult_areas", "mult_lines", "mult_cells")
             head, data = self.parser.parse_mult()
+            if len(head) == 5:
+                head.extend(["0.0", "0.0", "0.0"])
             if head:
                 mult_sql = [
                     """INSERT INTO mult (wmc, wdrall, dmall, nodchansall,
