@@ -13897,6 +13897,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
         return True
 
     def export_mult_dat(self, outdir, subdomain):
+        engine = self.get_cont_par("ENGINE")
         rtrn = True
         has_mult = False
         has_simple_mult = False
@@ -13937,12 +13938,18 @@ class Flo2dGeoPackage(GeoPackageUtils):
                 if self.execute(mult_cell_sql).fetchone() is not None:
                     has_mult = True
 
-                line1 = " {}" * 8 + "\n"
+                # Global parameters differ between FLO-2D PRO and FLO-2D 2009
+                if engine == FLO2009:
+                    mult_globals = head[1:6]
+                else:
+                    mult_globals = head[1:9]
+
+                line1 = " {}" * len(mult_globals) + "\n"
                 line2 = " {}" * 5 + "\n"
 
                 mult = os.path.join(outdir, "MULT.DAT")
                 with open(mult, "w") as m:
-                    m.write(line1.format(*head[1:]).replace("None", ""))
+                    m.write(line1.format(*mult_globals).replace("None", ""))
 
                     mult_cells = self.execute(mult_cell_sql).fetchall()
 
