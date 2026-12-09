@@ -14512,6 +14512,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
             ISED = self.gutils.get_cont_par("ISED")
             MUD = self.gutils.get_cont_par("MUD")
+            engine = self.get_cont_par("ENGINE")
 
             if ISED == "0" and MUD == "0":
                 return False
@@ -14643,7 +14644,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
                             s.write(line8.format(gid, *row[2:]))
                             for nrow in self.execute(data_n_sql, (dist_fid,)):
                                 s.write(line9.format(*nrow))
-
+                if engine != FLO2009:
                     if not subdomain:
                         areas_g = self.execute(areas_g_sql)
                         if areas_g:
