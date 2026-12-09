@@ -44,7 +44,7 @@ uiDialog, qtBaseClass = load_ui("settings")
 
 
 class SettingsDialog(qtBaseClass, uiDialog):
-    def __init__(self, con, iface, lyrs, gutils):
+    def __init__(self, con, iface, lyrs, gutils, flo2d):
         qtBaseClass.__init__(self, iface.mainWindow())
         uiDialog.__init__(self)
         self.iface = iface
@@ -57,6 +57,7 @@ class SettingsDialog(qtBaseClass, uiDialog):
         self.parser = ParseDAT()
         self.lyrs = lyrs
         self.gutils = gutils
+        self.flo2d = flo2d
         self.si_units = None
         self.crs = None
         self.projectionSelector = QgsProjectionSelectionWidget()
@@ -239,8 +240,9 @@ class SettingsDialog(qtBaseClass, uiDialog):
             )
         if not gpkg_path:
             return
-        else:
-            pass
+        # Use the GeoPackage directory as the default Project Folder.
+        project_dir = os.path.dirname(os.path.abspath(gpkg_path))
+        s.setValue("FLO-2D/lastGdsDir", project_dir)
 
         s.setValue("FLO-2D/lastGpkgDir", os.path.dirname(gpkg_path))
         start_time = time.time()
@@ -418,42 +420,15 @@ class SettingsDialog(qtBaseClass, uiDialog):
             elif os.path.isfile(flopro_dir + "/FLOPRO_Demo.exe"):
                 flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO_Demo.exe")
         else:
-            dlg = ExternalProgramFLO2D(self.iface, "Run Settings", self.gutils, self.f2d_widget, self.lyrs)
+            dlg = ExternalProgramFLO2D(self.iface, "Run Settings", self.gutils, self.flo2d.f2d_widget, self.lyrs, self.flo2d)
             # dlg.debug_run_btn.setVisible(False)
             ok = dlg.exec()
             if not ok:
                 return
-            flo2d_dir, project_dir, advanced_layers = dlg.get_parameters()
+            flo2d_dir, project_dir = dlg.get_parameters()
             s = QSettings()
             s.setValue("FLO-2D/lastGdsDir", project_dir)
             s.setValue("FLO-2D/last_flopro", flo2d_dir)
-
-            if advanced_layers != s.value("FLO-2D/advanced_layers", ""):
-                # show advanced layers
-                if advanced_layers:
-                    s.setValue("FLO-2D/advanced_layers", True)
-                    lyrs = self.lyrs.data
-                    for key, value in lyrs.items():
-                        group = value.get("sgroup")
-                        subsubgroup = value.get("ssgroup")
-                        self.ilg.unhideLayer(self.lyrs.data[key]["qlyr"])
-                        self.ilg.unhideGroup(group)
-                        self.ilg.unhideGroup(subsubgroup, group)
-
-                # hide advanced layers
-                else:
-                    s.setValue("FLO-2D/advanced_layers", False)
-                    lyrs = self.lyrs.data
-                    for key, value in lyrs.items():
-                        advanced = value.get("advanced")
-                        if advanced:
-                            subgroup = value.get("sgroup")
-                            subsubgroup = value.get("ssgroup")
-                            self.ilg.hideLayer(self.lyrs.data[key]["qlyr"])
-                            if subsubgroup == "Gutters" or subsubgroup == "Multiple Channels" or subsubgroup == "Streets":
-                                self.ilg.hideGroup(subsubgroup, subgroup)
-                            else:
-                                self.ilg.hideGroup(subgroup)
 
             if project_dir != "" and flo2d_dir != "":
                 s.setValue("FLO-2D/run_settings", True)
