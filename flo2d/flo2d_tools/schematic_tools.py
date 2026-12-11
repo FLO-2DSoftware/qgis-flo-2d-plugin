@@ -1225,9 +1225,12 @@ class ChannelsSchematizer(GeoPackageUtils):
             xs_start = QgsPointXY(first_xs.geometry().vertexAt(0))
 
             if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_start.x(), xs_start.y()):
-                msg = "WARNING 060319.1829: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
+                msg = "ERROR CH-004: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
                 msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
+                self.user_xsections_lyr.selectByIds([first_xs.id()])
+                self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                 self.uc.show_warn(msg)
+                self.uc.log_info(msg)
                 raise Exception(msg)
 
             # Now search for a right bank segment that intersect same cross sections
@@ -1297,16 +1300,19 @@ class ChannelsSchematizer(GeoPackageUtils):
                 if xs.attribute("type") == "N":
                     nxsecnum.append(xs.attribute("fid"))
 
-        if len(found_right_bank_feature_id) != self.user_rbank_lyr.featureCount():
-            rb_not_used = []
-            for rb in self.user_rbank_lyr.getFeatures():
-                if rb.id() not in found_right_bank_feature_id:
-                    rb_not_used.append(rb.id())
+        rb_not_used = []
+        for rb in self.user_rbank_lyr.getFeatures():
+            if rb.id() not in found_right_bank_feature_id:
+                rb_not_used.append(rb.id())
+
+        if rb_not_used:
             ids_adjusted = ' - '.join([str(id) for id in rb_not_used])
+
             message = (
                 "ERROR CH-002: The following right bank(s) were not used: \n\n"
                 f"FID {ids_adjusted}\n"
             )
+
             for rb_fid in rb_not_used:
                 details = right_bank_mismatch_details.get(rb_fid)
 
