@@ -5702,6 +5702,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
             return self.import_breach_hdf5()
 
     def import_breach_dat(self):
+        engine = self.get_cont_par("ENGINE")
         glob = [
             "ibreachsedeqn",
             "gbratio",
@@ -5786,6 +5787,17 @@ class Flo2dGeoPackage(GeoPackageUtils):
         cells = self.grid_centroids(gids, buffers=True)
         for row in data["G"]:
             use_global_data = 1
+            if engine == FLO2009:
+                row = (
+                        [1]  # IBREACHSEDEQN: default value
+                        + row[23:24]  # GBRATIO (G4)
+                        + row[8:9]  # GWEIRCOEF (G1)
+                        + row[30:31]  # GBREACHTIME (G4)
+                        + row[:8]  # GZU through GBRBOTTOMEL (G1)
+                        + row[9:16]  # G2 parameters
+                        + row[16:23]  # G3 parameters
+                        + row[24:30]  # Remaining G4 parameters
+                )
             global_sql += [tuple(row)]
         for i, row in enumerate(data["D"], 1):
             gid = row[0]
@@ -15222,21 +15234,58 @@ class Flo2dGeoPackage(GeoPackageUtils):
             with open(breach, "w") as b:
                 c = 1
 
+                engine = self.get_cont_par("ENGINE")
                 for row in global_rows:
-                    # Write 'B1' line (general variables):
-                    row_slice = [str(x) if x is not None else "" for x in row[b1]]
-                    b.write(bline.format(c, " ".join(row_slice)))
+                    if engine == FLO2009:
+                        # Export G1-G4 in FLO-2D 2009 format.
+                        # G1: Add GWEIRCOEF from B1.
+                        row_slice = [
+                            str(x) if x is not None else ""
+                            for x in list(row[g1]) + [row[3]]
+                        ]
+                        if any(row[g1]) or row[3] is not None:
+                            b.write(line_1.format("G", "  ".join(row_slice)))
 
-                    # Write G1,G2,G3,G4 lines if 'Use Global Data' checkbox is selected in Global Breach Data dialog:
+                        # G2
+                        row_slice = [
+                            str(x) if x is not None else ""
+                            for x in row[g2]
+                        ]
+                        if any(row[g2]):
+                            b.write(line_2.format("G", "  ".join(row_slice)))
 
-                    if not local_rows:
-                        if row[5] == 1:  # useglobaldata
+                        # G3
+                        row_slice = [
+                            str(x) if x is not None else ""
+                            for x in row[g3]
+                        ]
+                        if any(row[g3]):
+                            b.write(line_3.format("G", "  ".join(row_slice)))
+
+                        # G4: Add GBRATIO and GBREACHTIME from B1.
+                        row_slice = [
+                            str(x) if x is not None else ""
+                            for x in [row[2]] + list(row[g4]) + [row[4]]
+                        ]
+                        if any(row[g4]) or row[2] is not None or row[4] is not None:
+                            b.write(line_4.format("G", "  ".join(row_slice)))
+
+                    else:
+                        # PRO export
+                        row_slice = [
+                            str(x) if x is not None else ""
+                            for x in row[b1]
+                        ]
+                        b.write(bline.format(c, " ".join(row_slice)))
+
+                        if row[5] == 1:
                             for gslice, dslice, line in parts:
-                                row_slice = [str(x) if x is not None else "" for x in row[gslice]]
-                                if any(row_slice) is True:
+                                row_slice = [
+                                    str(x) if x is not None else ""
+                                    for x in row[gslice]
+                                ]
+                                if any(row[gslice]):
                                     b.write(line.format("G", "  ".join(row_slice)))
-                                else:
-                                    pass
 
                 c += 1
 
@@ -15246,7 +15295,10 @@ class Flo2dGeoPackage(GeoPackageUtils):
                     row_slice = [str(x) if x is not None else "" for x in row[b2]]
                     row_slice[0] = str(gid)
                     row_slice[1] = str(int(row_slice[1]))
-                    b.write(bline.format(c, " ".join(row_slice)))
+                    if engine == FLO2009:
+                        b.write("B " + " ".join(row_slice) + "\n")
+                    else:
+                        b.write(bline.format(c, " ".join(row_slice)))
                     for gslice, dslice, line in parts:
                         row_slice = [str(x) if x is not None else "" for x in row[dslice]]
                         if any(row_slice) is True:
