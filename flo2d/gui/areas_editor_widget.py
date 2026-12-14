@@ -9,7 +9,7 @@ import traceback
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import QApplication
+from qgis.PyQt.QtWidgets import QApplication, QMessageBox
 from qgis._core import QgsFeatureRequest, QgsFeature, QgsGeometry
 
 from .grid_tools_widget import GridToolsWidget
@@ -535,7 +535,44 @@ class AreasEditorWidget(qtBaseClass, uiDialog):
                             self.uc.log_info(f"Roughness updaded!")
                         elif areas_lyr == 'user_blocked_areas':
                             user_arf_lyr = self.lyrs.data["user_blocked_areas"]["qlyr"]
-                            if evaluate_arfwrf(self.gutils, grid_lyr, user_arf_lyr):
+                            append = False
+                            if not self.gutils.is_table_empty("blocked_cells"):
+                                QApplication.restoreOverrideCursor()
+                                title = "Evaluate Reduction Factors"
+
+                                msg = "There are some ARFs and WRFs already defined in the database.\n\n"
+                                msg += "Append new Blocked Areas to existing ARFs and WRFs or delete existing ARFs and WRFs and add new Blocked Areas?\n\n"
+                                msg += "Please, note that the new reduction factors will be evaluated for existing blocked areas ONLY."
+
+                                msg_box = QMessageBox()
+
+                                # Set the title for the message box
+                                msg_box.setWindowTitle(title)
+
+                                # Set the text for the message box
+                                msg_box.setText(msg)
+
+                                # Add buttons to the message box
+                                button2 = msg_box.addButton("Append", QMessageBox.ActionRole)
+                                button3 = msg_box.addButton("Add New", QMessageBox.ActionRole)
+                                button4 = msg_box.addButton("Cancel", QMessageBox.ActionRole)
+
+                                # Set the icon for the message box
+                                msg_box.setIcon(QMessageBox.Information)
+
+                                msg_box.exec()
+
+                                # Append
+                                if msg_box.clickedButton() == button2:
+                                    append = True
+                                # Overwrite
+                                elif msg_box.clickedButton() == button3:
+                                    append = False
+                                else:
+                                    return
+                                QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
+
+                            if evaluate_arfwrf(self.gutils, grid_lyr, user_arf_lyr, append):
                                 if self.replace_ARF_WRF_duplicates():
                                     arf_lyr = self.lyrs.data["blocked_cells"]["qlyr"]
                                     arf_lyr.reload()

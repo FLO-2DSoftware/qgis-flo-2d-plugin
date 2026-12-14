@@ -450,12 +450,19 @@ class ParseDAT(object):
         return cell_size
 
     @staticmethod
-    def single_parser(file1):
-        with open(file1, "r") as f1:
-            for line in f1:
-                row = line.split()
-                if row:
-                    yield row
+    def single_parser(file1, encoding=None):
+        if not encoding:
+            with open(file1, "r") as f1:
+                for line in f1:
+                    row = line.split()
+                    if row:
+                        yield row
+        else:
+            with open(file1, "r", encoding=encoding) as f1:
+                for line in f1:
+                    row = line.split()
+                    if row:
+                        yield row
 
     @staticmethod
     def pandas_single_parser(file1, chunksize=10000):

@@ -931,6 +931,7 @@ class GridToolsWidget(qtBaseClass, uiDialog):
             QApplication.restoreOverrideCursor()
 
     def eval_arfwrf(self):
+        append = False
         eval_dlg = EvaluateReductionFactorsDialog(self.iface, self.lyrs)
         ok = eval_dlg.exec()
         if not ok:
@@ -944,10 +945,43 @@ class GridToolsWidget(qtBaseClass, uiDialog):
             else:
                 pass
             if not self.gutils.is_table_empty("blocked_cells"):
-                q = "There are some ARFs and WRFs already defined in the database. Overwrite them?\n\n"
-                q += "Please, note that the new reduction factors will be evaluated for existing blocked areas ONLY."
-                if not self.uc.question(q):
+
+                title = "Evaluate Reduction Factors"
+
+                msg = "There are some ARFs and WRFs already defined in the database.\n\n"
+                msg += "Append new Blocked Areas to existing ARFs and WRFs or delete existing ARFs and WRFs and add new Blocked Areas?\n\n"
+                msg += "Please, note that the new reduction factors will be evaluated for existing blocked areas ONLY."
+
+                msg_box = QMessageBox()
+
+                # Set the title for the message box
+                msg_box.setWindowTitle(title)
+
+                # Set the text for the message box
+                msg_box.setText(msg)
+
+                # Add buttons to the message box
+                button2 = msg_box.addButton("Append", QMessageBox.ActionRole)
+                button3 = msg_box.addButton("Add New", QMessageBox.ActionRole)
+                button4 = msg_box.addButton("Cancel", QMessageBox.ActionRole)
+
+                # Set the icon for the message box
+                msg_box.setIcon(QMessageBox.Information)
+
+                msg_box.exec()
+
+                # Append
+                if msg_box.clickedButton() == button2:
+                    append = True
+                # Overwrite
+                elif msg_box.clickedButton() == button3:
+                    append = False
+                # Cancel button
+                elif msg_box.clickedButton() == button4:
+                    self.uc.bar_info("Evaluate Reduction Factors canceled!")
+                    self.uc.log_info("Evaluate Reduction Factors canceled!")
                     return
+
             if not self.lyrs.save_edits_and_proceed("Blocked Areas"):
                 return
             if eval_dlg.use_external_layer():
@@ -973,7 +1007,7 @@ class GridToolsWidget(qtBaseClass, uiDialog):
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             grid_lyr = self.lyrs.data["grid"]["qlyr"]
             user_arf_lyr = self.lyrs.data["user_blocked_areas"]["qlyr"]
-            if evaluate_arfwrf(self.gutils, grid_lyr, user_arf_lyr):
+            if evaluate_arfwrf(self.gutils, grid_lyr, user_arf_lyr, append):
                 if self.replace_ARF_WRF_duplicates():
                     arf_lyr = self.lyrs.data["blocked_cells"]["qlyr"]
                     arf_lyr.reload()
