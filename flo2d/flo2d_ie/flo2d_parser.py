@@ -1266,13 +1266,20 @@ class ParseDAT(object):
         par = self.single_parser(breach)
         data = defaultdict(list)
         for row in par:
-            char = row[0][0]
-            if char == "B" and len(row) == 5:
+            char = row[0]
+            if char == "B1":
                 data["G"].append(row[1:])
-            elif char == "B" and len(row) == 3:
+            elif char == "G1":
+                if data["G"]:
+                    data["G"][-1] += row[1:]
+                else:
+                    data["G"].append(row[1:])
+            elif char == "B" or (char.startswith("B") and char[1:].isdigit()):
                 data["D"].append(row[1:])
-            elif char == "G" or char == "D":
-                data[char][-1] += row[1:]
+            elif char in ("G2", "G3", "G4"):
+                data["G"][-1] += row[1:]
+            elif char in ("D1", "D2", "D3", "D4"):
+                data["D"][-1] += row[1:]
             else:
                 data["F"].append(row[1:])
         chars = {"G": 32, "D": 33, "F": 3}
