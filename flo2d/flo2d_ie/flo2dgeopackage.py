@@ -5776,40 +5776,35 @@ class Flo2dGeoPackage(GeoPackageUtils):
         use_global_data = 0
         global_sql = ["INSERT INTO breach_global (" + ", ".join(glob) + ") VALUES", 32]
         local_sql = ["INSERT INTO breach (" + ", ".join(local) + ") VALUES", 33]
-        cells_sql = ["""INSERT INTO breach_cells (breach_fid, grid_fid) VALUES""", 2]
-        frag_sql = [
-            """INSERT INTO breach_fragility_curves (fragchar, prfail, prdepth) VALUES""",
-            3,
-        ]
+        frag_sql = ["INSERT INTO breach_fragility_curves (fragchar, prfail, prdepth) VALUES", 3]
 
         data = self.parser.parse_breach()
-        gids = (x[0] for x in data["D"])
+        gids = (row[0] for row in data["D"])
         cells = self.grid_centroids(gids, buffers=True)
         for row in data["G"]:
-            use_global_data = 1
+            # Determine whether actual global breach parameters exist.
+            global_parameters = row if engine == FLO2009 else row[4:]
+            if any(value is not None for value in global_parameters):
+                use_global_data = 1
             if engine == FLO2009:
                 row = (
-                        [1]  # IBREACHSEDEQN: default value
-                        + row[23:24]  # GBRATIO (G4)
-                        + row[8:9]  # GWEIRCOEF (G1)
-                        + row[30:31]  # GBREACHTIME (G4)
-                        + row[:8]  # GZU through GBRBOTTOMEL (G1)
-                        + row[9:16]  # G2 parameters
-                        + row[16:23]  # G3 parameters
+                        [1]
+                        + row[23:24]  # GBRATIO
+                        + row[8:9]  # GWEIRCOEF
+                        + row[30:31]  # GBREACHTIME
+                        + row[:8]  # Remaining G1 parameters
+                        + row[9:23]  # G2 and G3 parameters
                         + row[24:30]  # Remaining G4 parameters
                 )
             global_sql += [tuple(row)]
-        for i, row in enumerate(data["D"], 1):
+        for row in data["D"]:
             gid = row[0]
             geom = cells[gid]
             local_sql += [(geom,) + tuple(row[1:])]
-            cells_sql += [(i, gid)]
         for row in data["F"]:
             frag_sql += [tuple(row)]
 
         self.clear_tables("breach_global", "breach", "breach_cells", "breach_fragility_curves")
-        # NOTE: 'cells_sql' was removed in next self.batch_execute since there is a trigger for ´breach' table that inserts them.
-        # self.batch_execute(global_sql, local_sql, cells_sql, frag_sql)
         self.batch_execute(global_sql, local_sql, frag_sql)
 
         # Set 'useglobaldata' to 1 if there are 'G' lines, 0 otherwise:
@@ -15225,6 +15220,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
             global_rows = self.execute(global_sql).fetchall()
             local_rows = self.execute(local_sql).fetchall()
             fragility_rows = self.execute(frag_sql)
+            use_global_data = any(row[5] == 1 for row in global_rows)
 
             if not global_rows and not local_rows:
                 return False
@@ -15280,11 +15276,8 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
                         if row[5] == 1:
                             for gslice, dslice, line in parts:
-                                row_slice = [
-                                    str(x) if x is not None else ""
-                                    for x in row[gslice]
-                                ]
-                                if any(row[gslice]):
+                                row_slice = [str(x) if x is not None else "" for x in row[gslice]]
+                                if any(x is not None for x in row[gslice]):
                                     b.write(line.format("G", "  ".join(row_slice)))
 
                 c += 1
@@ -15299,11 +15292,11 @@ class Flo2dGeoPackage(GeoPackageUtils):
                         b.write("B " + " ".join(row_slice) + "\n")
                     else:
                         b.write(bline.format(c, " ".join(row_slice)))
-                    for gslice, dslice, line in parts:
-                        row_slice = [str(x) if x is not None else "" for x in row[dslice]]
-                        if any(row_slice) is True:
-                            b.write(line.format("D", "  ".join(row_slice)))
-                        else:
+                    if engine == FLO2009 or not use_global_data:
+                        for gslice, dslice, line in parts:
+                            row_slice = [str(x) if x is not None else "" for x in row[dslice]]
+                            if any(row_slice):
+                                b.write(line.format("D", "  ".join(row_slice)))
                             pass
                 c += 1
 
