@@ -15224,8 +15224,6 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
             if not global_rows and not local_rows:
                 return False
-            else:
-                pass
             breach = os.path.join(outdir, "BREACH.DAT")
             with open(breach, "w") as b:
                 c = 1
@@ -15247,7 +15245,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
                             str(x) if x is not None else ""
                             for x in row[g2]
                         ]
-                        if any(row[g2]):
+                        if any(x is not None for x in row[g2]):
                             b.write(line_2.format("G", "  ".join(row_slice)))
 
                         # G3
@@ -15255,7 +15253,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
                             str(x) if x is not None else ""
                             for x in row[g3]
                         ]
-                        if any(row[g3]):
+                        if any(x is not None for x in row[g3]):
                             b.write(line_3.format("G", "  ".join(row_slice)))
 
                         # G4: Add GBRATIO and GBREACHTIME from B1.
