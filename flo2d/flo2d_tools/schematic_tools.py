@@ -1220,13 +1220,26 @@ class ChannelsSchematizer(GeoPackageUtils):
                 self.uc.show_warn("WARNING 060319.1633: You need at least 2 cross-sections crossing left bank line!")
                 raise Exception
 
+            # CH-001: Validate first cross section alignment with the left bank.
             line_start = QgsPointXY(left_bank_feature.geometry().vertexAt(0))
             first_xs = sorted_xs[0]
             xs_start = QgsPointXY(first_xs.geometry().vertexAt(0))
 
-            if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_start.x(), xs_start.y()):
-                msg = "ERROR CH-004: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
-                msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
+            bank_grid = self.grid_on_point(line_start.x(), line_start.y())
+            xs_grid = self.grid_on_point(xs_start.x(), xs_start.y())
+
+            if bank_grid in (None, NULL) or xs_grid in (None, NULL) or bank_grid != xs_grid:
+                msg = (
+                    "ERROR CH-001: Incorrect starting cross section alignment.\n\n"
+                    f"Left Bank FID: {left_bank_feature.id()}\n"
+                    f"Cross Section FID: {first_xs.id()}\n"
+                    f"Cross Section Name: {first_xs.attribute('name')}\n\n"
+                    f"Left Bank Grid: {bank_grid}\n"
+                    f"Cross Section Start Grid: {xs_grid}\n\n"
+                    "The first cross section and the left bank must start "
+                    "in the same valid grid cell."
+                )
+
                 self.user_xsections_lyr.selectByIds([first_xs.id()])
                 self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                 self.uc.show_warn(msg)
@@ -1257,7 +1270,7 @@ class ChannelsSchematizer(GeoPackageUtils):
                 if is_same_cross_sections:
                     # we've got the good one
                     right_bank_feature = rb
-                    right_bank_feature.setAttribute("chan_seg_fid", left_bank_feature.attribute("fid"))
+                    right_bank_feature.setAttribute("chan_seg_fid", left_bank_feature.id())
                     found_right_bank_feature_id.append(right_bank_feature.id())
                     break
 
@@ -1277,20 +1290,29 @@ class ChannelsSchematizer(GeoPackageUtils):
                         "shared_count": shared_count,
                     }
 
+            # CH-001: Validate first cross section alignment with the right bank.
             if right_bank_feature.isValid():
                 line_start = QgsPointXY(right_bank_feature.geometry().vertexAt(0))
                 last_index = len(first_xs.geometry().asPolyline()) - 1
                 xs_end = QgsPointXY(first_xs.geometry().vertexAt(last_index))
 
-                if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_end.x(), xs_end.y()):
-                    msg = "ERROR CH-001: Right bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
-                    msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
-                    expression = "{} = '{}'".format('name', first_xs.attributes()[3])
-                    features = self.user_xsections_lyr.getFeatures(expression)
-                    for feature in features:
-                        self.user_xsections_lyr.selectByIds([feature.id()])
-                        self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
-                        break
+                bank_grid = self.grid_on_point(line_start.x(), line_start.y())
+                xs_grid = self.grid_on_point(xs_end.x(), xs_end.y())
+
+                if bank_grid in (None, NULL) or xs_grid in (None, NULL) or bank_grid != xs_grid:
+                    msg = (
+                        "ERROR CH-001: Incorrect starting cross section alignment.\n\n"
+                        f"Right Bank FID: {right_bank_feature.id()}\n"
+                        f"Cross Section FID: {first_xs.id()}\n"
+                        f"Cross Section Name: {first_xs.attribute('name')}\n\n"
+                        f"Right Bank Grid: {bank_grid}\n"
+                        f"Cross Section End Grid: {xs_grid}\n\n"
+                        "The first cross section must end in the same valid "
+                        "grid cell where the right bank starts."
+                    )
+
+                    self.user_xsections_lyr.selectByIds([first_xs.id()])
+                    self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                     self.uc.show_warn(msg)
                     self.uc.log_info(msg)
                     raise Exception(msg)
