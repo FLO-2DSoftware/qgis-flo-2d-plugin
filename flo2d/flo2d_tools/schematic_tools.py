@@ -1101,39 +1101,80 @@ class ChannelsSchematizer(GeoPackageUtils):
         cross_sections.sort(key=lambda cs: line.lineLocatePoint(cs.geometry().nearestPoint(line)))
         return cross_sections
 
-    def validate_left_bank_xs_intersections(self, left_bank_feature):
-        """Check that each xs intersects the Left Bank only once"""
-        left_bank_geom = left_bank_feature.geometry()
-        for xs in self.xsections_feats.values():
+
+    def validate_bank_xs_intersections(self, bank_feature, bank_side):
+        """CH-003: Check for multiple intersections or overlaps
+        between a cross section and a channel bank.
+        """
+        bank_geom = bank_feature.geometry()
+
+        # Use the spatial index to identify candidate cross sections.
+        candidate_ids = self.xs_index.intersects(bank_geom.boundingBox())
+
+        for fid in candidate_ids:
+            xs = self.xsections_feats[fid]
             xs_geom = xs.geometry()
-            if not xs_geom.intersects(left_bank_geom):
+
+            if not xs_geom.intersects(bank_geom):
                 continue
-            intersection = xs_geom.intersection(left_bank_geom)
+
+            intersection = xs_geom.intersection(bank_geom)
+
             if intersection.isEmpty():
                 continue
+
+            # A valid intersection consists of a single point.
             if intersection.type() == QgsWkbTypes.PointGeometry:
                 if intersection.isMultipart():
-                    point_count = len(intersection.asMultipoint())
+                    point_count = len(intersection.asMultiPoint())
                 else:
                     point_count = 1
-            elif intersection.type() == QgsWkbTypes.LineGeometry:
-                # The cross section overlaps the bank line
-                point_count = 2
+
+                if point_count == 1:
+                    continue
+
+                reason = (
+                    f"The cross section intersects the "
+                    f"{bank_side} bank at {point_count} locations."
+                )
+
+            elif intersection.length() > 0:
+                reason = (
+                    f"The cross section overlaps the "
+                    f"{bank_side} bank."
+                )
+
             else:
-                # Handle unexpected geometry types separately
-                continue
-            if point_count > 1:
-                xs_name = xs.attribute("name")
-                if xs_name in (None, NULL) or not str(xs_name).strip():
-                    xs_name = xs.i()
-                msg = (
-                    "ERROR CH-003: Cross section ({}) intersects left bank ({}) more than once."
-                ).format(xs_name, left_bank_feature.id())
-                self.user_xsections_lyr.selectByIds([xs.id()])
-                self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
-                self.uc.show_warn(msg)
-                self.uc.log_info(msg)
-                raise Exception(msg)
+                reason = (
+                    f"The cross section has an invalid intersection "
+                    f"with the {bank_side} bank."
+                )
+
+            xs_name = xs.attribute("name")
+
+            if xs_name in (None, NULL) or not str(xs_name).strip():
+                xs_name = "Unnamed"
+
+            msg = (
+                "ERROR CH-003: Multiple or invalid bank intersections.\n\n"
+                f"{bank_side.capitalize()} Bank FID: {bank_feature.id()}\n"
+                f"Cross Section FID: {xs.id()}\n"
+                f"Cross Section Name: {xs_name}\n\n"
+                f"{reason}\n\n"
+                "A cross section must intersect each applicable "
+                "channel bank at a single point."
+            )
+
+            self.user_xsections_lyr.removeSelection()
+            self.user_lbank_lyr.removeSelection()
+            self.user_rbank_lyr.removeSelection()
+
+            self.user_xsections_lyr.selectByIds([xs.id()])
+            self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
+
+            self.uc.show_warn(msg)
+            self.uc.log_info(msg)
+            raise Exception(msg)
 
 
     def create_schematized_channel_segments_aka_left_banks(self):
@@ -1204,12 +1245,16 @@ class ChannelsSchematizer(GeoPackageUtils):
         nxsecnum = []
 
         self.set_xs_features()  # Creates self.xsections_feats and self.xs_index of the user cross sections.
+        # CH-003: Validate intersections with all user channel banks.
+        for lb in self.user_lbank_lyr.getFeatures():
+            self.validate_bank_xs_intersections(lb, "left")
+
+        for rb in self.user_rbank_lyr.getFeatures():
+            self.validate_bank_xs_intersections(rb, "right")
         feat_xs = []
         found_right_bank_feature_id = []
         right_bank_mismatch_details = {} # Stores cross-section intersection mismatches for unused right banks.
         for left_bank_feature in self.user_lbank_lyr.getFeatures():  # For each channel segment.
-            # Detect cross sections that intersect the left bank more than once.
-            self.validate_left_bank_xs_intersections(left_bank_feature)
             # Getting sorted cross section
             sorted_xs = self.get_sorted_xs(
                 left_bank_feature
