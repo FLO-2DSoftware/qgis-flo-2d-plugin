@@ -719,14 +719,19 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             last_time = now
 
         if self.gutils.is_table_empty("grid"):
-            self.uc.bar_warn("There is no grid! Please create it before running tool.")
-            self.uc.log_info("There is no grid! Please create it before running tool.")
+            msg = (
+                "ERROR CH-000: Computational grid is missing. "
+                "Create the grid before schematizing channels."
+            )
+            self.uc.bar_warn(msg)
+            self.uc.log_info(msg)
             return
 
-        if self.gutils.is_table_empty("user_left_bank"):
+        lb_lyr = self.lyrs.data["user_left_bank"]["qlyr"]
+        if lb_lyr.featureCount() == 0:
             if not self.gutils.is_table_empty("chan"):
                 if not self.uc.question(
-                        "There are no user left bank lines.\n\n"
+                        "ERROR CH-000: There are no user left bank lines.\n\n"
                         + "But there are schematized left banks and cross sections.\n"
                         + "Would you like to delete them?"
                 ):
@@ -750,11 +755,21 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
                         )
                     return
             else:
-                self.uc.bar_warn("There are no User Left Bank lines! Please digitize them before running the tool.")
+                msg = (
+                    "ERROR CH-000: User Left Bank layer is empty. "
+                    "Digitize the left banks before schematizing channels."
+                )
+                self.uc.bar_warn(msg)
+                self.uc.log_info(msg)
                 return
 
-        if self.gutils.is_table_empty("user_xsections"):
-            self.uc.bar_warn("There are no User Cross Sections! Please digitize them before running the tool.")
+        if self.lyrs.data["user_xsections"]["qlyr"].featureCount() == 0:
+            msg = (
+                "ERROR CH-000: User Cross Sections layer is empty. "
+                "Digitize the cross sections before schematizing channels."
+            )
+            self.uc.bar_warn(msg)
+            self.uc.log_info(msg)
             return
 
         if not self.gutils.is_table_empty("chan"):
@@ -775,7 +790,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         except Exception as e:
             error_message = str(e)
 
-            if error_message.startswith(("ERROR CH-001:", "ERROR CH-002:", "ERROR CH-003:", "ERROR CH-004:")):
+            if error_message.startswith("ERROR CH-"):
                 return
 
             self.uc.log_info(traceback.format_exc())
@@ -3302,12 +3317,12 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         if self.gutils.is_table_empty("grid"):
             self.uc.bar_warn("WARNING 060319.1801: There is no grid! Please create it before running tool.")
             return
-        if self.gutils.is_table_empty("user_left_bank"):
+        if self.lyrs.data["user_left_bank"]["qlyr"].featureCount() == 0:
             self.uc.bar_warn(
                 "WARNING 060319.1802: There are no any user left bank lines! Please digitize them before running the tool."
             )
             return
-        if self.gutils.is_table_empty("user_xsections"):
+        if self.lyrs.data["user_xsections"]["qlyr"].featureCount() == 0:
             self.uc.bar_warn(
                 "WARNING 060319.1803: There are no any user cross sections! Please digitize them before running the tool."
             )
