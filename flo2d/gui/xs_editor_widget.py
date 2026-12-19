@@ -15,6 +15,7 @@ import sys
 import traceback
 from collections import OrderedDict
 from math import isnan
+from time import perf_counter
 
 from qgis.PyQt.QtWidgets import QProgressDialog
 from qgis.PyQt.QtGui import QDesktopServices
@@ -161,7 +162,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         self.user_xs_lyr.geometryChanged.connect(self.xs_feature_changed)
         self.user_xs_lyr.attributeValueChanged.connect(self.xs_feature_changed)
 
-        self.user_xs_lyr.afterCommitChanges.connect(lambda: self.populate_xsec_cbo(show_last_edited=True))
+        self.user_xs_lyr.afterCommitChanges.connect(self.after_commit_changes)
         self.user_xs_lyr.selectionChanged.connect(self.switch2selected)
 
     def setup_connection(self):
@@ -239,6 +240,8 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         except:
             return
 
+    def after_commit_changes(self):
+        self.populate_xsec_cbo(show_last_edited=True)                                   
     def populate_xsec_cbo(self, fid=None, show_last_edited=False):
         """
         Populate xsection combo.
@@ -701,16 +704,34 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         """
         Function to schematize the channels
         """
+        start_time = perf_counter()
+        last_time = start_time
+
+        def log_elapsed(label):
+            nonlocal last_time
+            now = perf_counter()
+
+            self.uc.log_info(
+                f"TIMING: {label}: {now - last_time:.3f} sec "
+                f"(Total: {now - start_time:.3f} sec)"
+            )
+
+            last_time = now
 
         if self.gutils.is_table_empty("grid"):
-            self.uc.bar_warn("There is no grid! Please create it before running tool.")
-            self.uc.log_info("There is no grid! Please create it before running tool.")
+            msg = (
+                "ERROR CH-000: Computational grid is missing. "
+                "Create the grid before schematizing channels."
+            )
+            self.uc.bar_warn(msg)
+            self.uc.log_info(msg)
             return
 
-        if self.gutils.is_table_empty("user_left_bank"):
+        lb_lyr = self.lyrs.data["user_left_bank"]["qlyr"]
+        if lb_lyr.featureCount() == 0:
             if not self.gutils.is_table_empty("chan"):
                 if not self.uc.question(
-                        "There are no user left bank lines.\n\n"
+                        "ERROR CH-000: There are no user left bank lines.\n\n"
                         + "But there are schematized left banks and cross sections.\n"
                         + "Would you like to delete them?"
                 ):
@@ -734,11 +755,21 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
                         )
                     return
             else:
-                self.uc.bar_warn("There are no User Left Bank lines! Please digitize them before running the tool.")
+                msg = (
+                    "ERROR CH-000: User Left Bank layer is empty. "
+                    "Digitize the left banks before schematizing channels."
+                )
+                self.uc.bar_warn(msg)
+                self.uc.log_info(msg)
                 return
 
-        if self.gutils.is_table_empty("user_xsections"):
-            self.uc.bar_warn("There are no User Cross Sections! Please digitize them before running the tool.")
+        if self.lyrs.data["user_xsections"]["qlyr"].featureCount() == 0:
+            msg = (
+                "ERROR CH-000: User Cross Sections layer is empty. "
+                "Digitize the cross sections before schematizing channels."
+            )
+            self.uc.bar_warn(msg)
+            self.uc.log_info(msg)
             return
 
         if not self.gutils.is_table_empty("chan"):
@@ -755,21 +786,19 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         try:
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             cs.create_schematized_channels()
+            log_elapsed("Create schematized channels")
         except Exception as e:
+            error_message = str(e)
+
+            if error_message.startswith("ERROR CH-"):
+                return
+
             self.uc.log_info(traceback.format_exc())
+
             self.uc.show_error(
-                "ERROR 060319.1611: Schematizing left bank lines failed !\n"
-                "Please check your User Layers.\n\n"
-                "Check that:\n\n"
-                "   * For each User Left Bank line, the first cross section is\n"
-                "     defined starting in the first grid cell.\n\n"
-                "   * Each User Left Bank line has at least 2 cross sections\n"
-                "     crossing it.\n\n"
-                "   * All cross sections associated to a User Left Bank line\n"
-                "     intersects (crossover) it.\n\n"
-                "   * Two or more cross sections cannot start/end \n"
-                "     on the same cell."
-                "\n_________________________________________________",
+                "ERROR 060319.1611: Channel schematization failed.\n\n"
+                "An unexpected error occurred while schematizing channels.\n\n"
+                "Please check your User Layers and log for details.",
                 e,
             )
             return
@@ -779,9 +808,13 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         try:
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             cs.copy_features_from_user_channel_layer_to_schematized_channel_layer()
+            # log_elapsed("Copy channel features")
             cs.copy_features_from_user_xsections_layer_to_schematized_xsections_layer()
+            # log_elapsed("Copy cross-section features")
             self.gutils.create_xs_type_n_r_t_v_tables()
+            # log_elapsed("Create cross-section tables")
             cs.copy_user_xs_data_to_schem()
+            # log_elapsed("Copy cross-section data")
         except Exception as e:
             self.uc.log_info(traceback.format_exc())
             self.uc.show_warn(
@@ -796,6 +829,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             try:
                 QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
                 cs.make_distance_table()
+                # log_elapsed("Create interpolation distance table")
             except Exception as e:
                 self.uc.log_info(traceback.format_exc())
                 self.uc.show_warn(
@@ -817,6 +851,7 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         try:
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             self.gutils.fill_chan_interior_nodes_table()
+            # log_elapsed("Fill channel interior nodes")
         except Exception as e:
             self.uc.log_info(traceback.format_exc())
             self.uc.show_warn(
@@ -833,12 +868,157 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         confluences = self.lyrs.data["chan_confluences"]["qlyr"]
         self.lyrs.lyrs_to_repaint = [chan_schem, chan_elems, rbank, confluences]
         self.lyrs.repaint_layers()
+        # log_elapsed("Repaint layers")
         current_fid = self.xs_cbo.currentData()
         self.current_xsec_changed(current_fid)
-
-        self.log_schematized_info()
+        # log_elapsed("Load current cross section")
 
         self.populate_xsec_cbo()
+        # log_elapsed("Populate cross-section combo box")
+
+        # Check inflow and outflow boundary bed slopes.
+        if not self.check_boundary_bed_slopes():
+            return
+
+        # log_elapsed("Check boundary bed slopes")
+        self.log_schematized_info()
+        # log_elapsed("Finish schematization")
+        
+    def get_bed_elevation(self, user_xs_fid):
+        return self.gutils.execute("""
+            SELECT MIN(yi)
+            FROM user_xsec_n_data
+            WHERE chan_n_nxsecnum = ?
+        """, (user_xs_fid,)).fetchone()[0]
+        
+    def check_boundary_bed_slopes(self):
+        """
+        Check channel inflow and outflow bed slopes
+        before cross-section interpolation.
+        """
+        
+        errors = []
+
+        # Get channel inflow and outflow grid elements.
+        inflow_grids = self.gutils.execute("""
+            SELECT DISTINCT c.grid_fid
+            FROM inflow_cells c
+            JOIN inflow i ON c.inflow_fid = i.fid
+            WHERE i.ident = 'C'
+        """).fetchall()
+
+        outflow_grids = self.gutils.execute("""
+            SELECT DISTINCT c.grid_fid
+            FROM outflow_cells c
+            JOIN outflow o ON c.outflow_fid = o.fid
+            WHERE o.chan_out = 1
+        """).fetchall()
+
+        for boundary, grids in (
+            ("Inflow", inflow_grids),
+            ("Outflow", outflow_grids)
+        ):
+            for (grid_fid,) in grids:
+
+                node = self.gutils.execute("""
+                    SELECT seg_fid, nr_in_seg, user_xs_fid,
+                           interpolated
+                    FROM chan_elems
+                    WHERE fid = ? AND type = 'N'
+                """, (grid_fid,)).fetchone()
+
+                if not node:
+                    continue
+
+                seg_fid, nr_in_seg, user_xs_fid, interpolated = node
+
+                # An interpolated boundary node cannot be
+                # evaluated reliably before interpolation.
+                if interpolated != 0:
+                    continue
+
+                # Find the next original cross section
+                # in the appropriate flow direction.
+                if boundary == "Inflow":
+                    comparison = ">"
+                    order = "ASC"
+                    code = "CH-016"
+                else:
+                    comparison = "<"
+                    order = "DESC"
+                    code = "CH-017"
+
+                neighbor = self.gutils.execute(f"""
+                    SELECT fid, user_xs_fid
+                    FROM chan_elems
+                    WHERE seg_fid = ?
+                    AND nr_in_seg {comparison} ?
+                    AND interpolated = 0
+                    AND type = 'N'
+                    ORDER BY nr_in_seg {order}
+                    LIMIT 1
+                """, (seg_fid, nr_in_seg)).fetchone()
+
+                if not neighbor:
+                    continue
+
+                neighbor_grid, neighbor_xs_fid = neighbor
+
+                node_bed = self.get_bed_elevation(user_xs_fid)
+                neighbor_bed = self.get_bed_elevation(neighbor_xs_fid)
+
+                if node_bed is None or neighbor_bed is None:
+                    continue
+
+                if boundary == "Inflow":
+                    elevation_drop = node_bed - neighbor_bed
+                else:
+                    elevation_drop = neighbor_bed - node_bed
+
+                self.uc.log_info(
+                    f"DEBUG: {boundary}, XS {user_xs_fid}, "
+                    f"Connected XS {neighbor_xs_fid}, "
+                    f"Elevation drop: {elevation_drop}"
+                )
+
+                if elevation_drop <= 0:
+                    if not errors:
+                        self.populate_xsec_cbo(fid=int(user_xs_fid))
+                        self.lyrs.clear_rubber()
+
+                        feat = self.user_xs_lyr.getFeature(
+                            int(user_xs_fid)
+                        )
+
+                        if feat.isValid():
+                            self.lyrs.show_feat_rubber(
+                                self.user_xs_lyr.id(),
+                                int(user_xs_fid)
+                            )
+
+                            canvas = self.iface.mapCanvas()
+                            extent = feat.geometry().boundingBox()
+                            extent.scale(1.5)
+                            canvas.setExtent(extent)
+                            canvas.refresh()
+
+                    errors.append(
+                        f"ERROR {code}: {boundary} node has a "
+                        f"zero or adverse bed slope.\n\n"
+                        f"Cross section {user_xs_fid}: {node_bed:.2f}\n"
+                        f"Connected cross section {neighbor_xs_fid}: "
+                        f"{neighbor_bed:.2f}\n\n"
+                        f"Adjust the cross-section elevations or locations "
+                        f"to establish a positive downstream bed slope."
+                    )
+
+        if errors:
+            message = "\n\n".join(errors)
+            self.uc.show_warn(message)
+            self.uc.log_info(message)
+            return False
+
+        return True
 
     def check_schematized_channel(self):
         """
@@ -3137,12 +3317,12 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         if self.gutils.is_table_empty("grid"):
             self.uc.bar_warn("WARNING 060319.1801: There is no grid! Please create it before running tool.")
             return
-        if self.gutils.is_table_empty("user_left_bank"):
+        if self.lyrs.data["user_left_bank"]["qlyr"].featureCount() == 0:
             self.uc.bar_warn(
                 "WARNING 060319.1802: There are no any user left bank lines! Please digitize them before running the tool."
             )
             return
-        if self.gutils.is_table_empty("user_xsections"):
+        if self.lyrs.data["user_xsections"]["qlyr"].featureCount() == 0:
             self.uc.bar_warn(
                 "WARNING 060319.1803: There are no any user cross sections! Please digitize them before running the tool."
             )

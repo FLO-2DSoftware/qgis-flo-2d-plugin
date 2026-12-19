@@ -1101,6 +1101,82 @@ class ChannelsSchematizer(GeoPackageUtils):
         cross_sections.sort(key=lambda cs: line.lineLocatePoint(cs.geometry().nearestPoint(line)))
         return cross_sections
 
+
+    def validate_bank_xs_intersections(self, bank_feature, bank_side):
+        """CH-003: Check for multiple intersections or overlaps
+        between a cross section and a channel bank.
+        """
+        bank_geom = bank_feature.geometry()
+
+        # Use the spatial index to identify candidate cross sections.
+        candidate_ids = self.xs_index.intersects(bank_geom.boundingBox())
+
+        for fid in candidate_ids:
+            xs = self.xsections_feats[fid]
+            xs_geom = xs.geometry()
+
+            if not xs_geom.intersects(bank_geom):
+                continue
+
+            intersection = xs_geom.intersection(bank_geom)
+
+            if intersection.isEmpty():
+                continue
+
+            # A valid intersection consists of a single point.
+            if intersection.type() == QgsWkbTypes.PointGeometry:
+                if intersection.isMultipart():
+                    point_count = len(intersection.asMultiPoint())
+                else:
+                    point_count = 1
+
+                if point_count == 1:
+                    continue
+
+                reason = (
+                    f"The cross section intersects the "
+                    f"{bank_side} bank at {point_count} locations."
+                )
+
+            elif intersection.length() > 0:
+                reason = (
+                    f"The cross section overlaps the "
+                    f"{bank_side} bank."
+                )
+
+            else:
+                reason = (
+                    f"The cross section has an invalid intersection "
+                    f"with the {bank_side} bank."
+                )
+
+            xs_name = xs.attribute("name")
+
+            if xs_name in (None, NULL) or not str(xs_name).strip():
+                xs_name = "Unnamed"
+
+            msg = (
+                "ERROR CH-003: Multiple or invalid bank intersections.\n\n"
+                f"{bank_side.capitalize()} Bank FID: {bank_feature.id()}\n"
+                f"Cross Section FID: {xs.id()}\n"
+                f"Cross Section Name: {xs_name}\n\n"
+                f"{reason}\n\n"
+                "A cross section must intersect each applicable "
+                "channel bank at a single point."
+            )
+
+            self.user_xsections_lyr.removeSelection()
+            self.user_lbank_lyr.removeSelection()
+            self.user_rbank_lyr.removeSelection()
+
+            self.user_xsections_lyr.selectByIds([xs.id()])
+            self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
+
+            self.uc.show_warn(msg)
+            self.uc.log_info(msg)
+            raise Exception(msg)
+
+
     def create_schematized_channel_segments_aka_left_banks(self):
         """
         Schematizing banks and cross section.
@@ -1169,8 +1245,15 @@ class ChannelsSchematizer(GeoPackageUtils):
         nxsecnum = []
 
         self.set_xs_features()  # Creates self.xsections_feats and self.xs_index of the user cross sections.
+        # CH-003: Validate intersections with all user channel banks.
+        for lb in self.user_lbank_lyr.getFeatures():
+            self.validate_bank_xs_intersections(lb, "left")
+
+        for rb in self.user_rbank_lyr.getFeatures():
+            self.validate_bank_xs_intersections(rb, "right")
         feat_xs = []
         found_right_bank_feature_id = []
+        right_bank_mismatch_details = {} # Stores cross-section intersection mismatches for unused right banks.
         for left_bank_feature in self.user_lbank_lyr.getFeatures():  # For each channel segment.
             # Getting sorted cross section
             sorted_xs = self.get_sorted_xs(
@@ -1182,15 +1265,31 @@ class ChannelsSchematizer(GeoPackageUtils):
                 self.uc.show_warn("WARNING 060319.1633: You need at least 2 cross-sections crossing left bank line!")
                 raise Exception
 
+            # CH-001: Validate first cross section alignment with the left bank.
             line_start = QgsPointXY(left_bank_feature.geometry().vertexAt(0))
             first_xs = sorted_xs[0]
             xs_start = QgsPointXY(first_xs.geometry().vertexAt(0))
 
-            if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_start.x(), xs_start.y()):
-                msg = "WARNING 060319.1829: Left bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
-                msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
+            bank_grid = self.grid_on_point(line_start.x(), line_start.y())
+            xs_grid = self.grid_on_point(xs_start.x(), xs_start.y())
+
+            if bank_grid in (None, NULL) or xs_grid in (None, NULL) or bank_grid != xs_grid:
+                msg = (
+                    "ERROR CH-001: Incorrect starting cross section alignment.\n\n"
+                    f"Left Bank FID: {left_bank_feature.id()}\n"
+                    f"Cross Section FID: {first_xs.id()}\n"
+                    f"Cross Section Name: {first_xs.attribute('name')}\n\n"
+                    f"Left Bank Grid: {bank_grid}\n"
+                    f"Cross Section Start Grid: {xs_grid}\n\n"
+                    "The first cross section and the left bank must start "
+                    "in the same valid grid cell."
+                )
+
+                self.user_xsections_lyr.selectByIds([first_xs.id()])
+                self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                 self.uc.show_warn(msg)
-                raise Exception
+                self.uc.log_info(msg)
+                raise Exception(msg)
 
             # Now search for a right bank segment that intersect same cross sections
             right_bank_feature = QgsFeature()
@@ -1198,58 +1297,208 @@ class ChannelsSchematizer(GeoPackageUtils):
                 if rb.id() in found_right_bank_feature_id:
                     continue
                 intersected_cross_section = self.get_sorted_xs(rb)
-                # Check if are the same cross sections
+
+                left_xs_ids = [xs.id() for xs in sorted_xs]
+                right_xs_ids = [xs.id() for xs in intersected_cross_section]
+
+                # Check if they are the same cross sections
                 if len(intersected_cross_section) != len(sorted_xs):
-                    continue
-                is_same_cross_sections = True
-                for i in range(0, len(intersected_cross_section) - 1):
-                    is_same_cross_sections &= intersected_cross_section[i].id() == sorted_xs[i].id()
-                    if not is_same_cross_sections:
-                        break
+                    is_same_cross_sections = False
+                else:
+                    is_same_cross_sections = True
+
+                    for i in range(len(intersected_cross_section)):
+                        is_same_cross_sections &= intersected_cross_section[i].id() == sorted_xs[i].id()
+                        if not is_same_cross_sections:
+                            break
 
                 if is_same_cross_sections:
                     # we've got the good one
                     right_bank_feature = rb
-                    right_bank_feature.setAttribute("chan_seg_fid", left_bank_feature.attribute("fid"))
+                    right_bank_feature.setAttribute("chan_seg_fid", left_bank_feature.id())
                     found_right_bank_feature_id.append(right_bank_feature.id())
                     break
 
+                # Collect mismatch information for diagnostic purposes
+                missing_from_right = [xs for xs in sorted_xs if xs.id() not in right_xs_ids] # Cross-sections intersecting the left bank but not the right bank.
+                missing_from_left = [xs for xs in intersected_cross_section if xs.id() not in left_xs_ids] # Cross-sections intersecting the right bank but not the left bank.
+                shared_count = len(set(left_xs_ids) & set(right_xs_ids)) # Count the cross-sections shared by both banks.
+                previous = right_bank_mismatch_details.get(rb.id()) # Retrieve previously stored mismatch details for this right bank.
+
+                # Store the first comparison or replace it if the current one
+                # has more shared cross-sections.
+                if previous is None or shared_count > previous["shared_count"]:
+                    right_bank_mismatch_details[rb.id()] = {
+                        "left_bank_fid": left_bank_feature.id(),
+                        "missing_from_right": missing_from_right,
+                        "missing_from_left": missing_from_left,
+                        "shared_count": shared_count,
+                        "left_xs_ids": left_xs_ids,
+                        "right_xs_ids": right_xs_ids,
+                    }
+
+            # CH-001: Validate first cross section alignment with the right bank.
             if right_bank_feature.isValid():
                 line_start = QgsPointXY(right_bank_feature.geometry().vertexAt(0))
                 last_index = len(first_xs.geometry().asPolyline()) - 1
                 xs_end = QgsPointXY(first_xs.geometry().vertexAt(last_index))
 
-                if self.grid_on_point(line_start.x(), line_start.y()) != self.grid_on_point(xs_end.x(), xs_end.y()):
-                    msg = "WARNING 060319.1823: Right bank line ({}) and first cross-section ({}) must start in the same grid cell, and intersect!"
-                    msg = msg.format(left_bank_feature.attributes()[1], first_xs.attributes()[3])
-                    expression = "{} = '{}'".format('name', first_xs.attributes()[3])
-                    features = self.user_xsections_lyr.getFeatures(expression)
-                    for feature in features:
-                        self.user_xsections_lyr.selectByIds([feature.id()])
-                        self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
-                        break
+                bank_grid = self.grid_on_point(line_start.x(), line_start.y())
+                xs_grid = self.grid_on_point(xs_end.x(), xs_end.y())
+
+                if bank_grid in (None, NULL) or xs_grid in (None, NULL) or bank_grid != xs_grid:
+                    msg = (
+                        "ERROR CH-001: Incorrect starting cross section alignment.\n\n"
+                        f"Right Bank FID: {right_bank_feature.id()}\n"
+                        f"Cross Section FID: {first_xs.id()}\n"
+                        f"Cross Section Name: {first_xs.attribute('name')}\n\n"
+                        f"Right Bank Grid: {bank_grid}\n"
+                        f"Cross Section End Grid: {xs_grid}\n\n"
+                        "The first cross section must end in the same valid "
+                        "grid cell where the right bank starts."
+                    )
+
+                    self.user_xsections_lyr.selectByIds([first_xs.id()])
+                    self.iface.mapCanvas().zoomToSelected(self.user_xsections_lyr)
                     self.uc.show_warn(msg)
                     self.uc.log_info(msg)
-                    raise Exception
+                    raise Exception(msg)
 
             feat_xs.append((left_bank_feature, right_bank_feature, sorted_xs))
             for xs in sorted_xs:
                 if xs.attribute("type") == "N":
                     nxsecnum.append(xs.attribute("fid"))
 
-        if len(found_right_bank_feature_id) != self.user_rbank_lyr.featureCount():
-            rb_not_used = []
-            for rb in self.user_rbank_lyr.getFeatures():
-                if rb.id() not in found_right_bank_feature_id:
-                    rb_not_used.append(rb.id())
-            ids_adjusted = ' - '.join([str(id) for id in rb_not_used])
-            message = f"WARNING 060319.1633: The following right bank(s) were not used: \n\n" \
-                      f"FID {ids_adjusted}\n\n" \
-                      f"Schematize channel will continue but check your user layers."
+        rb_not_used = []
+        for rb in self.user_rbank_lyr.getFeatures():
+            if rb.id() not in found_right_bank_feature_id:
+                rb_not_used.append(rb.id())
+
+        # CH-002: Validate matching bank and cross section intersections.
+        if rb_not_used:
+            message = (
+                "ERROR CH-002: Incorrect bank and cross section intersections.\n\n"
+            )
+
+            problem_xs_ids = set()
+
+            for rb_fid in rb_not_used:
+                details = right_bank_mismatch_details.get(rb_fid)
+
+                message += f"Right Bank FID: {rb_fid}\n"
+
+                if not details or details["shared_count"] == 0:
+                    message += (
+                        "No matching left bank could be identified.\n\n"
+                    )
+                    continue
+
+                message += (
+                    f"Candidate Left Bank FID: "
+                    f"{details['left_bank_fid']}\n"
+                )
+
+                for key, bank in (
+                    ("missing_from_right", "right"),
+                    ("missing_from_left", "left"),
+                ):
+                    if details[key]:
+                        message += (
+                            f"Cross sections not intersecting "
+                            f"the {bank} bank:\n"
+                        )
+
+                        for xs in details[key]:
+                            xs_name = xs.attribute("name")
+                            message += (
+                                f"  FID {xs.id()}: {xs_name}\n"
+                            )
+                            problem_xs_ids.add(xs.id())
+
+                if not details["missing_from_right"] and not details["missing_from_left"]:
+
+                    left_ids = details["left_xs_ids"]
+                    right_ids = details["right_xs_ids"]
+
+                    if left_ids == right_ids[::-1]:
+                        message += (
+                            "The cross section order is completely reversed.\n"
+                            "Check the right bank digitizing direction.\n"
+                        )
+
+                    else:
+                        message += (
+                            "Cross sections intersect the banks "
+                            "in a different order:\n"
+                        )
+
+                        right_positions = {
+                            fid: i for i, fid in enumerate(right_ids)
+                        }
+
+                        order_conflict_ids = set()
+                        max_position = -1
+                        max_fid = None
+
+                        # Identify cross sections involved in order inversions.
+                        for fid in left_ids:
+                            position = right_positions[fid]
+
+                            if position < max_position:
+                                order_conflict_ids.add(fid)
+                                order_conflict_ids.add(max_fid)
+                            else:
+                                max_position = position
+                                max_fid = fid
+
+                        # Include all cross sections involved in inversions.
+                        min_position = len(right_ids)
+
+                        for fid in reversed(left_ids):
+                            position = right_positions[fid]
+
+                            if position > min_position:
+                                order_conflict_ids.add(fid)
+
+                            min_position = min(min_position, position)
+
+                        for fid in left_ids:
+                            if fid in order_conflict_ids:
+                                xs = self.xsections_feats[fid]
+                                xs_name = xs.attribute("name")
+                                message += f"  FID {fid}: {xs_name}\n"
+                                problem_xs_ids.add(fid)
+
+                message += "\n"
+
+            message += (
+                "Correct the bank and cross section intersections "
+                "and run Schematize again."
+            )
+
+            # Select the problematic cross sections when identified.
+            self.user_xsections_lyr.removeSelection()
+            self.user_rbank_lyr.removeSelection()
+            self.user_lbank_lyr.removeSelection()
+
+            if problem_xs_ids:
+                self.user_xsections_lyr.selectByIds(
+                    sorted(problem_xs_ids)
+                )
+                self.iface.mapCanvas().zoomToSelected(
+                    self.user_xsections_lyr
+                )
+            else:
+                self.user_rbank_lyr.selectByIds(
+                    [rb_not_used[0]]
+                )
+                self.iface.mapCanvas().zoomToSelected(
+                    self.user_rbank_lyr
+                )
+
             self.uc.show_warn(message)
             self.uc.log_info(message)
-            self.user_rbank_lyr.selectByIds([rb_not_used[0]])
-            self.iface.mapCanvas().zoomToSelected(self.user_rbank_lyr)
+            raise Exception(message)
 
         # schematized banks (left bank and right bank if exists and is valid)
         self.clear_tables("chan", "chan_elems", "rbank", "chan_confluences")

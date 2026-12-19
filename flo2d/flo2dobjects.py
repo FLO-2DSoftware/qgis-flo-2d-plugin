@@ -21,6 +21,7 @@ from qgis.core import (
 from .errors import Flo2dError
 from .geopackage_utils import GeoPackageUtils
 from .utils import is_number
+from .flo2d_tools.channel_geometry import reduce_cross_section
 
 
 class CrossSection(GeoPackageUtils):
@@ -385,6 +386,17 @@ class UserCrossSection(GeoPackageUtils):
                         )
 
                 distance = distance + length_segment
+
+            # Reduce cross sections exceeding the 300-station limit.
+            original_count = len(xiyi)
+
+            if original_count > 300:
+                xiyi = reduce_cross_section(xiyi)
+
+                self.uc.log_info(
+                    f"Cross section FID {self.fid}: "
+                    f"Reduced from {original_count} to {len(xiyi)} stations."
+                )
 
             self.set_chan_natural_data(xiyi)
 
