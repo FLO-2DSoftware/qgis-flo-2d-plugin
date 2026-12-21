@@ -15168,7 +15168,7 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
     def validate_breach_export(self):
         """Check for missing or incomplete breach parameter records before export"""
-
+        engine = self.get_cont_par("ENGINE")
         global_groups = {
             "G1": ["gzu", "gzd", "gzc", "gcrestwidth", "gcrestlength", "gbrbotwidmax", "gbrtopwidmax", "gbrbottomel"],
             "G2": ["gd50c", "gporc", "guwc", "gcnc", "gafrc", "gcohc", "gunfcc"],
@@ -15188,8 +15188,12 @@ class Flo2dGeoPackage(GeoPackageUtils):
         # Determine which parameter families need validation
         global_rows = self.execute("SELECT fid, useglobaldata FROM breach_global ORDER BY fid;").fetchall()
         use_global_data = any(row[1] == 1 for row in global_rows)
-        check_global = use_global_data
-        check_local = not use_global_data
+        if engine == FLO2009:
+            check_global = True
+            check_local = True
+        else:
+            check_global = use_global_data
+            check_local = not use_global_data
 
         # Check global parameter records
         if check_global and global_rows:
