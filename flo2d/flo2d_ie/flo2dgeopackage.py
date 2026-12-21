@@ -15166,6 +15166,92 @@ class Flo2dGeoPackage(GeoPackageUtils):
             self.uc.log_info("Error while exporting BREACH data to hdf5 file!")
             return False
 
+    def validate_breach_export(self):
+        """Check for missing or incomplete breach parameter records before export"""
+
+        global_groups = {
+            "G1": ["gzu", "gzd", "gzc", "gcrestwidth", "gcrestlength", "gbrbotwidmax", "gbrtopwidmax", "gbrbottomel"],
+            "G2": ["gd50c", "gporc", "guwc", "gcnc", "gafrc", "gcohc", "gunfcc"],
+            "G3": ["gd50s", "gpors", "guws", "gcns", "gafrs", "gcohs", "gunfcs"],
+            "G4": ["ggrasslength", "ggrasscond", "ggrassvmaxp", "gsedconmax", "gd50df", "gunfcdf"],
+        }
+
+        local_groups = {
+            "D1": ["zu", "zd", "zc", "crestwidth", "crestlength", "brbotwidmax", "brtopwidmax", "brbottomel", "weircoef"],
+            "D2": ["d50c", "porc", "uwc", "cnc", "afrc", "cohc", "unfcc"],
+            "D3": ["d50s", "pors", "uws", "cns", "afrs", "cohs", "unfcs"],
+            "D4": ["bratio", "grasslength", "grasscond", "grassvmaxp", "sedconmax", "d50df", "unfcdf", "breachtime"],
+        }
+
+        missing_records = []
+
+        # Determine which parameter families need validation
+        global_rows = self.execute("SELECT fid, useglobaldata FROM breach_global ORDER BY fid;").fetchall()
+        use_global_data = any(row[1] == 1 for row in global_rows)
+        check_global = use_global_data
+        check_local = not use_global_data
+
+        # Check global parameter records
+        if check_global and global_rows:
+            columns = [
+                column
+                for group in global_groups.values()
+                for column in group
+            ]
+
+            sql = "SELECT fid, " + ", ".join(columns) + " FROM breach_global ORDER BY fid;"
+
+            for row in self.execute(sql).fetchall():
+                fid = row[0]
+                values = row[1:]
+                position = 0
+
+                for record, parameters in global_groups.items():
+                    record_values = values[position:position + len(parameters)]
+                    position += len(parameters)
+
+                    if any(value is None for value in record_values):
+                        missing_records.append(f"{record} (global breach {fid})")
+
+        # Check individual parameter records
+        if check_local:
+            columns = [
+                column
+                for group in local_groups.values()
+                for column in group
+            ]
+
+            sql = "SELECT fid, " + ", ".join(columns) + " FROM breach ORDER by fid;"
+
+            for row in self.execute(sql).fetchall():
+                fid = row[0]
+                values = row[1:]
+                position = 0
+
+                for record, parameters in local_groups.items():
+                    record_values = values[position:position + len(parameters)]
+                    position += len(parameters)
+
+                    if any(value is None for value in record_values):
+                        missing_records.append(f"{record} (breach {fid})")
+        if not missing_records:
+            return True
+
+        message = (
+            "The following breach parameter records are missing or incomplete:\n\n"
+            +"\n".join(f"- {record}" for record in missing_records)
+            +"\n\nExporting may produce incomplete breach definitions."
+            "\n\nDo you want to proceed with the export?"
+        )
+        response = QMessageBox.question(
+            self.uc.iface.mainWindow(),
+            "Incomplete BREACH.DAT Parameters",
+            message,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return response == QMessageBox.Yes
+
     def export_breach_dat(self, outdir):
         # check if there is any breach defined.
         try:
@@ -15224,6 +15310,10 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
             if not global_rows and not local_rows:
                 return False
+
+            if not self.validate_breach_export():
+                return False
+
             breach = os.path.join(outdir, "BREACH.DAT")
             with open(breach, "w") as b:
                 c = 1
