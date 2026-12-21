@@ -15320,39 +15320,40 @@ class Flo2dGeoPackage(GeoPackageUtils):
 
                 engine = self.get_cont_par("ENGINE")
                 for row in global_rows:
+                    # Export G1-G4 in FLO-2D 2009 format.
                     if engine == FLO2009:
-                        # Export G1-G4 in FLO-2D 2009 format.
-                        # G1: Add GWEIRCOEF from B1.
-                        row_slice = [
-                            str(x) if x is not None else ""
-                            for x in list(row[g1]) + [row[3]]
-                        ]
-                        if any(row[g1]) or row[3] is not None:
-                            b.write(line_1.format("G", "  ".join(row_slice)))
+                        if use_global_data:
+                            # G1: Add GWEIRCOEF from B1.
+                            row_slice = [
+                                str(x) if x is not None else ""
+                                for x in list(row[g1]) + [row[3]]
+                            ]
+                            if any(x is not None for x in row[g1]):
+                                b.write(line_1.format("G", "  ".join(row_slice)))
 
-                        # G2
-                        row_slice = [
-                            str(x) if x is not None else ""
-                            for x in row[g2]
-                        ]
-                        if any(x is not None for x in row[g2]):
-                            b.write(line_2.format("G", "  ".join(row_slice)))
+                            # G2
+                            row_slice = [
+                                str(x) if x is not None else ""
+                                for x in row[g2]
+                            ]
+                            if any(x is not None for x in row[g2]):
+                                b.write(line_2.format("G", "  ".join(row_slice)))
 
-                        # G3
-                        row_slice = [
-                            str(x) if x is not None else ""
-                            for x in row[g3]
-                        ]
-                        if any(x is not None for x in row[g3]):
-                            b.write(line_3.format("G", "  ".join(row_slice)))
+                            # G3
+                            row_slice = [
+                                str(x) if x is not None else ""
+                                for x in row[g3]
+                            ]
+                            if any(x is not None for x in row[g3]):
+                                b.write(line_3.format("G", "  ".join(row_slice)))
 
-                        # G4: Add GBRATIO and GBREACHTIME from B1.
-                        row_slice = [
-                            str(x) if x is not None else ""
-                            for x in [row[2]] + list(row[g4]) + [row[4]]
-                        ]
-                        if any(row[g4]) or row[2] is not None or row[4] is not None:
-                            b.write(line_4.format("G", "  ".join(row_slice)))
+                            # G4: Add GBRATIO and GBREACHTIME from B1.
+                            row_slice = [
+                                str(x) if x is not None else ""
+                                for x in [row[2]] + list(row[g4]) + [row[4]]
+                            ]
+                            if any(x is not None for x in row[g4]):
+                                b.write(line_4.format("G", "  ".join(row_slice)))
 
                     else:
                         # PRO export
