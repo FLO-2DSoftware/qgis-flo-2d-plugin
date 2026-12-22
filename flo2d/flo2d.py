@@ -139,7 +139,10 @@ class Flo2D(object):
         self.actions = []
         self.toolButtons = []
         self.toolActions = []
-        self.export_inp_action = None # Store the Export to INP QAction for engine-dependent enable/disable control.
+
+        # Store the Export to INP and HDF5 QAction for engine-dependent enable/disable control.
+        self.export_inp_action = None
+        self.export_hef5_action = None
 
         self.files_used = ""
         self.files_not_used = ""
@@ -279,9 +282,12 @@ class Flo2D(object):
                 act = QAction(icon, m[1], parent)
                 act.triggered.connect(m[2])
 
-                # Store the Export to INP action and disable it when using the FLO-2D 2009 engine.
+                # Store the Export to INP/HDF5 action and disable it when using the FLO-2D 2009 engine.
                 if m[1] == "Export to INP":
                     self.export_inp_action = act
+                    act.setEnabled(not self.compat.is_flo2009)
+                elif m[1] == "Export to HDF5":
+                    self.export_hdf5_action = act
                     act.setEnabled(not self.compat.is_flo2009)
 
                 popup.addAction(act)
@@ -1115,7 +1121,7 @@ class Flo2D(object):
             engine = self.gutils.get_cont_par("ENGINE")
             if engine:
                 self.compat.set_engine(engine)
-            self.update_export_inp_state()
+            self.update_export_actions_state()
         finally:
             if self.f2d_widget:
                 self.f2d_widget.setup_project_folder()
@@ -1265,9 +1271,16 @@ class Flo2D(object):
         if self.export_inp_action is not None:
             self.export_inp_action.setEnabled(enabled)
 
-    def update_export_inp_state(self):
-        """Update INP export availability based on the current engine."""
+    def set_export_hdf5_enabled(self, enabled):
+        """Enabled or disable the Export to HDF5 action."""
+        if self.export_hdf5_action is not None:
+            self.export_hdf5_action.setEnabled(enabled)
+
+    def update_export_actions_state(self):
+        """Update INP and HDF5 export availability based on the current engine."""
+        enabled = not self.compat.is_flo2009
         self.set_export_inp_enabled(not self.compat.is_flo2009)
+        self.set_export_hdf5_enabled(not self.compat.is_flo2009)
 
     def run_tailingsdambreach(self):
         self.uncheck_all_info_tools()
@@ -2054,7 +2067,7 @@ class Flo2D(object):
                     self.gutils.execute(sql, ("ENGINE", selected_engine, "FLO-2D Engine"))
 
                     self.compat.set_engine(selected_engine)
-                    self.update_export_inp_state()
+                    self.update_export_actions_state()
 
                     # import all remaining components
                     remaining_import_calls = [
