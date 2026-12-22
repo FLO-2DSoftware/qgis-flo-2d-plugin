@@ -161,10 +161,10 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
             self.flo2d.compat.set_engine(engine)
 
             if engine == FLOPRO:
-                self.gutils.execute(
-                    "DELETE FROM metadata WHERE name = ?;",
-                    ("ENGINE_SELECTED",)
-                )
+                self.gutils.execute("DELETE FROM metadata WHERE name = ?;", ("ENGINE_SELECTED",))
+
+        # Enable or disable INP export based on the (manually) selected engine.
+        self.flo2d.set_export_inp_enabled(not self.project_2009_chk.isChecked())
 
         # Project is loaded
         if self.gutils:
