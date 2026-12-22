@@ -53,6 +53,7 @@ from ..flo2d_tools.flopro_tools import (
 )
 from ..flo2d_tools.grid_tools import adjacent_grids
 from ..flo2d_tools.schematic_tools import ChannelsSchematizer, Confluences
+from ..flo2d_tools.channel_geometry import calculate_channel_geometry
 from ..flo2dobjects import ChannelSegment, UserCrossSection
 from ..geopackage_utils import GeoPackageUtils
 from ..gui.dlg_tributaries import TributariesDialog
@@ -1020,6 +1021,32 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
 
         return True
 
+
+    def get_natural_xs_geometry(self, nxsecnum):
+        """Retrieve schematized natural cross section data
+        and calculate hydraulic geometry.
+        """
+
+        stations = self.gutils.execute(
+            """
+            SELECT fid, xi, yi
+            FROM xsec_n_data
+            WHERE chan_n_nxsecnum = ?
+            ORDER BY xi, fid
+            """,
+            (nxsecnum,)
+        ).fetchall()
+
+        geometry = calculate_channel_geometry(stations)
+
+        return (
+            geometry["full_width"],
+            geometry["bank_width"],
+            geometry["max_depth"],
+            geometry["xs_area"]
+        )
+
+
     def check_schematized_channel(self):
         """
         Function to check the schematized channel. FLO-2D Engine does that, but this tries to remove the necessity
@@ -1040,6 +1067,20 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             # Add relevant data to the channel dict
             # Channel dict: {'left_grid': ['right_grid', topw, distt, xdistshort, xdistlong, xlen, arf_left, arf_right, depth}
             channel_dict = {}
+            
+            # Initialize the natural channel geometry summary.
+            geometry_log = [
+                "",
+                "NATURAL CHANNEL GEOMETRY SUMMARY",
+                "-" * 75,
+                f"{'Grid':>10}"
+                f"{'XS':>8}"
+                f"{'Full Width':>14}"
+                f"{'Bank Width':>14}"
+                f"{'Max Depth':>14}"
+                f"{'XS Area':>15}",
+                "-" * 75
+            ]
 
             # Calculate the Channel Top Width
             left_bank_grids_r = self.gutils.execute("SELECT elem_fid, fcw, fcd FROM chan_r").fetchall()
@@ -1071,18 +1112,26 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
                 rb_x = QgsGeometry().fromWkt(rb_centroid).asPoint().x()
                 rb_y = QgsGeometry().fromWkt(rb_centroid).asPoint().y()
 
-                xcaddist = lb_x - rb_x
-                ycaddist = lb_y - rb_y
+                xcaddist = abs(lb_x - rb_x)
+                ycaddist = abs(lb_y - rb_y)
 
                 xdistt = (xcaddist ** 2 + ycaddist ** 2) ** 0.5
 
-                depth = None
                 if data in left_bank_grids_n:
                     nxsecnum = data[1]
-                    topw = self.gutils.execute(
-                        f"SELECT (MAX(xi) - MIN(xi)) FROM xsec_n_data WHERE chan_n_nxsecnum = '{nxsecnum}'").fetchone()[0]
-                    depth = self.gutils.execute(
-                        f"SELECT (MAX(yi) - MIN(yi)) FROM xsec_n_data WHERE chan_n_nxsecnum = '{nxsecnum}'").fetchone()[0]
+
+                    full_width, topw, depth, xs_area = (
+                        self.get_natural_xs_geometry(nxsecnum)
+                    )
+
+                    geometry_log.append(
+                        f"{left_bank_grid:>10}"
+                        f"{nxsecnum:>8}"
+                        f"{full_width:>14.2f}"
+                        f"{topw:>14.2f}"
+                        f"{depth:>14.2f}"
+                        f"{xs_area:>15.2f}"
+                    )
                 else:
                     topw = data[1]
                     depth = data[2]
@@ -1095,6 +1144,11 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
                     xdistlong = xdistt - cell_size * 1.41412 * 1.10
                 channel_dict[left_bank_grid] = [right_bank_grid, topw, xdistt, xdistshort, xdistlong, xlen, arf_left, arf_right, depth]
 
+            # Write the natural channel geometry summary.
+            geometry_log.append("-" * 75)
+
+            if left_bank_grids_n:
+                self.uc.log_info("\n".join(geometry_log))
             pd = QProgressDialog("Checking potential width and depth errors", None, 0, len(channel_dict))
             pd.setWindowTitle("Checking Channel Data...")
             pd.setModal(True)
@@ -1248,9 +1302,13 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
                 pd.setValue(i)
 
             if len(close_elements) > 0:
-                msg += "ERROR: CHANNEL RIGHT BANK ELEMENTS NEED SOME ADJUSTMENT DUE TO THE CHANNEL WIDTH.  " \
-                       "SET THE RIGHT BANK EITHER CLOSER OR FARTHER AWAY FROM THE LEFT BANK ELEMENT. " \
-                       f"GRID ELEMENTS(S): \n{'-'.join(map(str, close_elements))}\n\n"
+                msg += (
+                    "ERROR CH-004: Insufficient Bank Spacing.\n\n"
+                    "The cross section is wider than the available "
+                    "channel width.\n"
+                    "Increase the distance between the left and right banks.\n\n"
+                    f"Grid Elements:\n{' - '.join(map(str, close_elements))}\n\n"
+                )
 
             if len(area_elements) > 0:
                 msg += "ERROR: THE REMAINING FLOODPLAIN SURFACE AREA ON THE CHANNEL BANK ELEMENTS NEEDS TO BE LARGER FOR LEFT BANK ELEMENT. " \
@@ -2140,6 +2198,10 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             return
         self.plot.clear()
         sta, lb, rb, bed = [], [], [], []
+        full_width = []
+        bank_width = []
+        max_depth = []
+        xs_area = []
 
         ordered_dict = self.chan_seg.profiles.items()
 
@@ -2151,6 +2213,25 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
             lb.append(data["lbank_elev"])
             rb.append(data["rbank_elev"])
             bed.append(data["bed_elev"])
+            # Schematized natural channel geometry.
+            full_width.append(data.get("full_width"))
+            bank_width.append(data.get("bank_width"))
+            max_depth.append(data.get("max_depth"))
+            xs_area.append(data.get("xs_area"))
+
+        geometry_headers = [
+            f"Full XS Width ({self.system_units[units][0]})",
+            f"Channel Bank Width ({self.system_units[units][0]})",
+            f"Maximum XS Depth ({self.system_units[units][0]})",
+            f"Maximum XS Area ({self.system_units[units][3]})",
+        ]
+
+        geometry_values = [
+            full_width,
+            bank_width,
+            max_depth,
+            xs_area,
+        ]
 
         self.plot.plot.legend = None
         self.plot.plot.addLegend(offset=(0, 30))
@@ -2160,37 +2241,65 @@ class XsecEditorWidget(qtBaseClass, uiDialog):
         self.plot.add_item("Bed elevation", [sta, bed], col=QColor("black"), sty=qt_pen_style("SolidLine"))
         self.plot.add_item("Left bank", [sta, lb], col=QColor("darkGreen"), sty=qt_pen_style("SolidLine"))
         self.plot.add_item("Right bank", [sta, rb], col=QColor("darkYellow"), sty=qt_pen_style("SolidLine"))
+        
+        # Schematized channel geometry plots.
+        geometry_colors = [
+            "darkCyan",
+            "darkRed",
+            "darkBlue",
+            "darkMagenta",
+        ]
+
+        for name, values, color in zip(
+            geometry_headers, geometry_values, geometry_colors
+        ):
+            if any(value is not None for value in values):
+                plot_values = [
+                    float("nan") if value is None else value
+                    for value in values
+                ]
+
+                self.plot.add_item(
+                    name,
+                    [sta, plot_values],
+                    col=QColor(color),
+                    sty=qt_pen_style("SolidLine"),
+                    hide=True
+                )
 
         try:  # Build table.
             data_model = StandardItemModel()
             self.tview.undoStack.clear()
             self.tview.setModel(data_model)
             data_model.clear()
-            data_model.setHorizontalHeaderLabels([f"Station ({self.system_units[units][0]})",
-                                                  f"Bed elevation ({self.system_units[units][0]})",
-                                                  f"Left bank ({self.system_units[units][0]})",
-                                                  f"Right bank ({self.system_units[units][0]})",
-                                                 ])
 
-            data = zip(sta, bed, lb, rb)
-            for station, bed_elev, left_bank, right_bank in data:
-                station_item = StandardItem("{:.2f}".format(station)) if station is not None else StandardItem("")
-                bed_item = StandardItem("{:.2f}".format(bed_elev)) if bed_elev is not None else StandardItem("")
-                left_bank_item = StandardItem("{:.2f}".format(left_bank)) if left_bank is not None else StandardItem("")
-                right_bank_item = StandardItem("{:.2f}".format(right_bank)) if right_bank is not None else StandardItem(
-                    "")
-                data_model.appendRow([station_item,
-                                      bed_item,
-                                      left_bank_item,
-                                      right_bank_item,
-                                      ])
+            data_model.setHorizontalHeaderLabels([
+                f"Station ({self.system_units[units][0]})",
+                f"Bed elevation ({self.system_units[units][0]})",
+                f"Left bank ({self.system_units[units][0]})",
+                f"Right bank ({self.system_units[units][0]})",
+            ] + geometry_headers)
+
+            data = zip(sta, bed, lb, rb, *geometry_values)
+
+            for row in data:
+                data_model.appendRow([
+                    StandardItem(f"{value:.2f}")
+                    if value is not None
+                    else StandardItem("")
+                    for value in row
+                ])
 
             self.tview.horizontalHeader().setStretchLastSection(True)
-            for col in range(3):
+
+            for col in range(data_model.columnCount()):
                 self.tview.setColumnWidth(col, 100)
+
             for i in range(data_model.rowCount()):
                 self.tview.setRowHeight(i, 20)
+
             return
+
         except:
             self.uc.bar_warn("Error while building table for channel!")
             return

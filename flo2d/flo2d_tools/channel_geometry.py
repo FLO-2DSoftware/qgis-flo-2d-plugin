@@ -13,6 +13,51 @@ def find_channel_banks(xiyi):
     return jleft, jmin, jright
 
 
+def calculate_channel_geometry(xiyi):
+    """Calculate natural cross section hydraulic geometry
+    using the controlling banks and thalweg.
+    """
+
+    jleft, jmin, jright = find_channel_banks(xiyi)
+
+    # Bank and bed elevations.
+    left_bank_elev = xiyi[jleft][2]
+    right_bank_elev = xiyi[jright][2]
+    bed_elev = xiyi[jmin][2]
+
+    # Full cross section width.
+    full_width = xiyi[-1][1] - xiyi[0][1]
+
+    # Width between the controlling banks.
+    bank_width = xiyi[jright][1] - xiyi[jleft][1]
+
+    # Maximum channel depth.
+    bankfull = max(left_bank_elev, right_bank_elev)
+    max_depth = bankfull - bed_elev
+
+    # Maximum cross-sectional flow area.
+    xs_area = 0.0
+
+    for j in range(jleft + 1, jright + 1):
+        x1, y1 = xiyi[j - 1][1:]
+        x2, y2 = xiyi[j][1:]
+
+        d1 = bankfull - y1
+        d2 = bankfull - y2
+
+        xs_area += 0.5 * (d1 + d2) * (x2 - x1)
+
+    return {
+        "full_width": full_width,
+        "bank_width": bank_width,
+        "max_depth": max_depth,
+        "xs_area": xs_area,
+        "bed_elev": bed_elev,
+        "left_bank_elev": left_bank_elev,
+        "right_bank_elev": right_bank_elev,
+    }
+
+
 def reduce_cross_section(xiyi, max_stations=300):
     """
     Reduce the station count while preserving the endpoints,
