@@ -139,6 +139,7 @@ class Flo2D(object):
         self.actions = []
         self.toolButtons = []
         self.toolActions = []
+        self.export_inp_action = None # Store the Export to INP QAction for engine-dependent enable/disable control.
 
         self.files_used = ""
         self.files_not_used = ""
@@ -277,6 +278,12 @@ class Flo2D(object):
                 icon = QIcon(m[0])
                 act = QAction(icon, m[1], parent)
                 act.triggered.connect(m[2])
+
+                # Store the Export to INP action and disable it when using the FLO-2D 2009 engine.
+                if m[1] == "Export to INP":
+                    self.export_inp_action = act
+                    act.setEnabled(not self.compat.is_flo2009)
+
                 popup.addAction(act)
             action.setMenu(popup)
 
@@ -1104,6 +1111,11 @@ class Flo2D(object):
                 self.uc.bar_info("Project successfully loaded!")
                 self.uc.log_info("Project successfully loaded!")
 
+            # Synchronize the compatibility engine and INP export availability with the loaded project.
+            engine = self.gutils.get_cont_par("ENGINE")
+            if engine:
+                self.compat.set_engine(engine)
+            self.update_export_inp_state()
         finally:
             if self.f2d_widget:
                 self.f2d_widget.setup_project_folder()
@@ -1247,6 +1259,15 @@ class Flo2D(object):
     def run_swmm5gui(self):
         self.uncheck_all_info_tools()
         self.run_program("Epaswmm5.exe")
+
+    def set_export_inp_enabled(self, enabled):
+        """Enable or disable the Export to INP action."""
+        if self.export_inp_action is not None:
+            self.export_inp_action.setEnabled(enabled)
+
+    def update_export_inp_state(self):
+        """Update INP export availability based on the current engine."""
+        self.set_export_inp_enabled(not self.compat.is_flo2009)
 
     def run_tailingsdambreach(self):
         self.uncheck_all_info_tools()
@@ -2031,6 +2052,9 @@ class Flo2D(object):
                     # Apply the engine selected by the user after CONT.DAT has been imported
                     sql = """INSERT OR REPLACE INTO cont (name, value, note) VALUES(?, ?, ?);"""
                     self.gutils.execute(sql, ("ENGINE", selected_engine, "FLO-2D Engine"))
+
+                    self.compat.set_engine(selected_engine)
+                    self.update_export_inp_state()
 
                     # import all remaining components
                     remaining_import_calls = [
