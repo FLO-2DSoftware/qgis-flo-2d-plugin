@@ -140,9 +140,10 @@ class Flo2D(object):
         self.toolButtons = []
         self.toolActions = []
 
-        # Store the Export to INP and HDF5 QAction for engine-dependent enable/disable control.
+        # Store export and external program actions for engine-dependent enable/disable control.
         self.export_inp_action = None
         self.export_hdf5_action = None
+        self.run_florunner_action = None
 
         self.files_used = ""
         self.files_not_used = ""
@@ -282,12 +283,15 @@ class Flo2D(object):
                 act = QAction(icon, m[1], parent)
                 act.triggered.connect(m[2])
 
-                # Store the Export to INP/HDF5 action and disable it when using the FLO-2D 2009 engine.
+                # Store the Export and external program action and disable it when using the FLO-2D 2009 engine.
                 if m[1] == "Export to INP":
                     self.export_inp_action = act
                     act.setEnabled(not self.compat.is_flo2009)
                 elif m[1] == "Export to HDF5":
                     self.export_hdf5_action = act
+                    act.setEnabled(not self.compat.is_flo2009)
+                elif m[1] == "Run FLORunner":
+                    self.run_florunner_action = act
                     act.setEnabled(not self.compat.is_flo2009)
 
                 popup.addAction(act)
@@ -1276,11 +1280,17 @@ class Flo2D(object):
         if self.export_hdf5_action is not None:
             self.export_hdf5_action.setEnabled(enabled)
 
+    def set_run_florunner_enabled(self, enabled):
+        """Enable or disable the Run FLORunner action."""
+        if self.run_florunner_action is not None:
+            self.run_florunner_action.setEnabled(enabled)
+
     def update_export_actions_state(self):
-        """Update INP and HDF5 export availability based on the current engine."""
+        """Update export and external program availability based on the current engine."""
         enabled = not self.compat.is_flo2009
-        self.set_export_inp_enabled(not self.compat.is_flo2009)
-        self.set_export_hdf5_enabled(not self.compat.is_flo2009)
+        self.set_export_inp_enabled(enabled)
+        self.set_export_hdf5_enabled(enabled)
+        self.set_run_florunner_enabled(enabled)
 
     def run_tailingsdambreach(self):
         self.uncheck_all_info_tools()
