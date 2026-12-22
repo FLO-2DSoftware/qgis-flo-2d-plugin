@@ -142,7 +142,7 @@ class Flo2D(object):
 
         # Store the Export to INP and HDF5 QAction for engine-dependent enable/disable control.
         self.export_inp_action = None
-        self.export_hef5_action = None
+        self.export_hdf5_action = None
 
         self.files_used = ""
         self.files_not_used = ""
