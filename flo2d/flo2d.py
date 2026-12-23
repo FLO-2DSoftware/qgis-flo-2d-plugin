@@ -145,6 +145,9 @@ class Flo2D(object):
         self.export_hdf5_action = None
         self.run_florunner_action = None
 
+        # Store the Run FLO-2D action for engine-dependent label updates.
+        self.run_flopro_action = None
+
         self.files_used = ""
         self.files_not_used = ""
         self.export_messages = ""
@@ -293,6 +296,8 @@ class Flo2D(object):
                 elif m[1] == "Run FLORunner":
                     self.run_florunner_action = act
                     act.setEnabled(not self.compat.is_flo2009)
+                elif m[1] == "Run FLO-2D Pro":
+                    self.run_flopro_action = act
 
                 popup.addAction(act)
             action.setMenu(popup)
@@ -1121,11 +1126,12 @@ class Flo2D(object):
                 self.uc.bar_info("Project successfully loaded!")
                 self.uc.log_info("Project successfully loaded!")
 
-            # Synchronize the compatibility engine and INP export availability with the loaded project.
+            # Synchronize the compatibility engine and update export and Run menu actions based on the loaded project.
             engine = self.gutils.get_cont_par("ENGINE")
             if engine:
                 self.compat.set_engine(engine)
             self.update_export_actions_state()
+            self.update_run_engine_action()
         finally:
             if self.f2d_widget:
                 self.f2d_widget.setup_project_folder()
@@ -1238,25 +1244,49 @@ class Flo2D(object):
     def run_flopro(self):
         self.uncheck_all_info_tools()
         s = QSettings()
-        flopro_dir = s.value("FLO-2D/last_flopro")
-        flo2d_v = "FLOPRO not found"
+        project_dir = s.value("FLO-2D/lastGdsDir", "")
+        flopro_dir = s.value("FLO-2D/last_flopro", "")
+
+        # Detect the engine from the selected project folder.
+        has_2009_grid = (os.path.isfile(os.path.join(project_dir, "CADPTS.DAT")) and os.path.isfile(
+            os.path.join(project_dir, "FPLAIN.DAT")))
+        has_pro_grid = (os.path.isfile(os.path.join(project_dir, "TOPO.DAT")) and os.path.isfile(
+            os.path.join(project_dir, "MANNINGS_N.DAT")))
+        if has_2009_grid and not has_pro_grid:
+            # Run FLO-2D 2009.
+            exe_path = r"C:\Program Files (x86)\FLO-2D\FLO.EXE"
+            if os.path.isfile(exe_path):
+                self.uc.bar_info("Running FLO.EXE...")
+                self.uc.log_info("Running FLO.EXE...")
+                self.run_program("FLO.EXE", os.path.dirname(exe_path))
+            else:
+                self.uc.bar_warn("FLO.EXE not found in the FLO-2D 2009 installation folder!")
+                self.uc.log_info(f"FLO.EXE not found: {exe_path}")
+            return
+
+        # Run FLO-2D PRO.
         user_program = None
-        # Check if the FLOPRO directory is in the FLO-2D Settings
-        if flopro_dir is not None:
-            # Check if the user has the FLOPRO version
-            if os.path.isfile(flopro_dir + "/FLOPRO.exe"):
-                flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO.exe")
+        flo2d_v = "FLOPRO not found"
+
+        # Check if the FLOPRO directory is in the FLO-2D Settings.
+        if flopro_dir:
+            # Check if the user has the FLOPRO version.
+            if os.path.isfile(os.path.join(flopro_dir, "FLOPRO.exe")):
                 user_program = "FLOPRO.exe"
-            # Check for the FLOPRO_Demo
-            elif os.path.isfile(flopro_dir + "/FLOPRO_Demo.exe"):
-                flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO_Demo.exe")
+
+            # Check for the FLOPRO_Demo.
+            elif os.path.isfile(os.path.join(flopro_dir, "FLOPRO_Demo.exe")):
                 user_program = "FLOPRO_Demo.exe"
 
-            # Only add to metadata if there is a project loaded, otherwise just run FLOPRO
-            if self.gutils:
-                self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
+            if user_program:
+                flo2d_v = get_flo2dpro_version(os.path.join(flopro_dir, user_program))
+
         else:
             self.run_settings()
+
+        # Only add to metadata if there is a project loaded.
+        if self.gutils:
+            self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
 
         if user_program:
             self.uc.bar_info(f"Running {user_program}...")
@@ -1284,6 +1314,12 @@ class Flo2D(object):
         """Enable or disable the Run FLORunner action."""
         if self.run_florunner_action is not None:
             self.run_florunner_action.setEnabled(enabled)
+
+    def update_run_engine_action(self):
+        """Update the Run FLO-2D menu label based on the current engine."""
+        if self.run_flopro_action is not None:
+            label = "Run FLO-2D 2009" if self.compat.is_flo2009 else "Run FLO-2D Pro"
+            self.run_flopro_action.setText(label)
 
     def update_export_actions_state(self):
         """Update export and external program availability based on the current engine."""
@@ -1413,7 +1449,7 @@ class Flo2D(object):
             self.uc.log_info(repr(e))
             self.uc.bar_warn("Running Epaswmm5.exe failed!")
 
-    def run_program(self, exe_name):
+    def run_program(self, exe_name, program_dir=None):
         """
         Function to run programs
         """
@@ -1424,7 +1460,7 @@ class Flo2D(object):
             self.run_settings()
         if s.value("FLO-2D/last_flopro") == "" or s.value("FLO-2D/lastGdsDir") == "":
             self.run_settings()
-        flo2d_dir = s.value("FLO-2D/last_flopro")
+        flo2d_dir = program_dir or s.value("FLO-2D/last_flopro")
         project_dir = s.value("FLO-2D/lastGdsDir")
 
         if sys.platform != "win32":
@@ -1823,6 +1859,15 @@ class Flo2D(object):
 
         QApplication.restoreOverrideCursor()
 
+    def update_run_engine_action_from_folder(self, project_dir):
+        """Update the Run FLO-2D menu label based on the project folder."""
+        has_2009_grid = (os.path.isfile(os.path.join(project_dir, "CADPTS.DAT")) and os.path.isfile(os.path.join(project_dir, "FPLAIN.DAT")))
+        has_pro_grid = (os.path.isfile(os.path.join(project_dir, "TOPO.DAT")) and os.path.isfile(os.path.join(project_dir, "MANNINGS_N.DAT")))
+        engine = FLO2009 if has_2009_grid and not has_pro_grid else FLOPRO
+        label = "Run FLO-2D 2009" if engine == FLO2009 else "Run FLO-2D Pro"
+        if self.run_flopro_action is not None:
+            self.run_flopro_action.setText(label)
+
     @connection_required
     def import_gds(self):
         """
@@ -1899,26 +1944,15 @@ class Flo2D(object):
             )
 
             # Determine which grid format is available
-            has_modern_grid = (
-                    dat_files["TOPO.DAT"] is not None
-                    and dat_files["MANNINGS_N.DAT"] is not None
-            )
-
-            has_legacy_grid = (
-                    dat_files["CADPTS.DAT"] is not None
-                    and dat_files["FPLAIN.DAT"] is not None
-            )
-
-            if has_modern_grid:
+            has_pro_grid = (dat_files["TOPO.DAT"] is not None and dat_files["MANNINGS_N.DAT"] is not None)
+            has_2009_grid = (dat_files["CADPTS.DAT"] is not None and dat_files["FPLAIN.DAT"] is not None)
+            if has_pro_grid:
                 import_calls.remove("import_cadpts_fplain")
-
-            elif has_legacy_grid:
+            elif has_2009_grid:
                 import_calls.remove("import_mannings_n_topo")
-
             else:
                 import_calls.remove("import_mannings_n_topo")
                 import_calls.remove("import_cadpts_fplain")
-
                 self.uc.log_info("WARNING: No complete grid dataset (TOPO/MANNINGS_N or CADPTS/FPLAIN) was detected.")
 
             topo = self.f2g.parser.dat_files["TOPO.DAT"]
@@ -2078,6 +2112,7 @@ class Flo2D(object):
 
                     self.compat.set_engine(selected_engine)
                     self.update_export_actions_state()
+                    self.update_run_engine_action()
 
                     # import all remaining components
                     remaining_import_calls = [
@@ -2189,9 +2224,6 @@ class Flo2D(object):
                     if len(specific_components) > 0:
                         self.schematic2user(True)
 
-            # Update the lastGdsDir to the original
-            s.setValue("FLO-2D/lastGdsDir", last_dir)
-            self.f2d_widget.setup_project_folder()
             self.gutils.enable_geom_triggers()
         else:
             self.gutils.enable_geom_triggers()
@@ -3015,6 +3047,8 @@ class Flo2D(object):
 
             self.uc.bar_info("FLO-2D model exported to " + outdir, dur=3)
             self.uc.log_info("FLO-2D model exported to " + outdir)
+
+            self.update_run_engine_action_from_folder(outdir)
 
             QApplication.restoreOverrideCursor()
 
