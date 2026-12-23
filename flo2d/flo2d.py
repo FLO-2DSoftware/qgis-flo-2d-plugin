@@ -147,6 +147,8 @@ class Flo2D(object):
 
         # Store the Run FLO-2D action for engine-dependent label updates.
         self.run_flopro_action = None
+        # Store the Quick Run FLO-2D actio for engine-dependent label updates.
+        self.quick_run_action = None
 
         self.files_used = ""
         self.files_not_used = ""
@@ -298,6 +300,8 @@ class Flo2D(object):
                     act.setEnabled(not self.compat.is_flo2009)
                 elif m[1] == "Run FLO-2D Pro":
                     self.run_flopro_action = act
+                elif m[1] == "Quick Run FLO-2D Pro":
+                    self.quick_run_action = act
 
                 popup.addAction(act)
             action.setMenu(popup)
@@ -1328,6 +1332,12 @@ class Flo2D(object):
         self.set_export_hdf5_enabled(enabled)
         self.set_run_florunner_enabled(enabled)
 
+    def update_quick_run_action(self):
+        """Update the Quick Run menu label based on the selected compatibility engine."""
+        if self.quick_run_action is not None:
+            label = "Quick Run FLO-2D 2009" if self.compat.is_flo2009 else "Quick Run FLO-2D Pro"
+            self.quick_run_action.setText(label)
+
     def run_tailingsdambreach(self):
         self.uncheck_all_info_tools()
         self.run_program("Tailings Dam Breach.exe")
@@ -1458,7 +1468,8 @@ class Flo2D(object):
         # check if run was configured
         if not s.contains("FLO-2D/run_settings"):
             self.run_settings()
-        if s.value("FLO-2D/last_flopro") == "" or s.value("FLO-2D/lastGdsDir") == "":
+            if (not program_dir and s.value("FLO-2D/last_flopro") == "") or s.value("FLO-2D/lastGdsDir") == "":
+                self.run_settings()
             self.run_settings()
         flo2d_dir = program_dir or s.value("FLO-2D/last_flopro")
         project_dir = s.value("FLO-2D/lastGdsDir")
@@ -2113,6 +2124,7 @@ class Flo2D(object):
                     self.compat.set_engine(selected_engine)
                     self.update_export_actions_state()
                     self.update_run_engine_action()
+                    self.update_quick_run_action()
 
                     # import all remaining components
                     remaining_import_calls = [
@@ -2902,17 +2914,24 @@ class Flo2D(object):
                 dlg_components.data_rb.setVisible(True)
                 dlg_components.hdf5_rb.setVisible(True)
 
-                # True hdf5, False data
-                user_preference = s.value("FLO-2D/quickRun")
-                if user_preference == "hdf5":
-                    dlg_components.hdf5_rb.setChecked(True)
-                    dlg_components.data_rb.setChecked(False)
-                elif user_preference == "data":
-                    dlg_components.hdf5_rb.setChecked(False)
+                if self.compat.is_flo2009:
                     dlg_components.data_rb.setChecked(True)
+                    dlg_components.hdf5_rb.setChecked(False)
+                    dlg_components.hdf5_rb.setEnabled(False)
                 else:
-                    dlg_components.hdf5_rb.setChecked(False)
-                    dlg_components.data_rb.setChecked(True)
+                    dlg_components.hdf5_rb.setEnabled(True)
+
+                    # True hdf5, False data
+                    user_preference = s.value("FLO-2D/quickRun")
+                    if user_preference == "hdf5":
+                        dlg_components.hdf5_rb.setChecked(True)
+                        dlg_components.data_rb.setChecked(False)
+                    elif user_preference == "data":
+                        dlg_components.hdf5_rb.setChecked(False)
+                        dlg_components.data_rb.setChecked(True)
+                    else:
+                        dlg_components.hdf5_rb.setChecked(False)
+                        dlg_components.data_rb.setChecked(True)
 
             # Check the presence of fplain cadpts neighbors dat files
             files = [
@@ -2931,12 +2950,15 @@ class Flo2D(object):
             if ok:
 
                 if not export_type:
-                    if dlg_components.hdf5_rb.isChecked():
-                        export_type = "hdf5"
-                        s.setValue("FLO-2D/quickRun", "hdf5")
-                    if dlg_components.data_rb.isChecked():
+                    if quick_run and self.compat.is_flo2009:
                         export_type = "data"
-                        s.setValue("FLO-2D/quickRun", "data")
+                    else:
+                        if dlg_components.hdf5_rb.isChecked():
+                            export_type = "hdf5"
+                            s.setValue("FLO-2D/quickRun", "hdf5")
+                        if dlg_components.data_rb.isChecked():
+                            export_type = "data"
+                            s.setValue("FLO-2D/quickRun", "data")
 
                 QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
                 if export_type == "data":
@@ -3053,29 +3075,41 @@ class Flo2D(object):
             QApplication.restoreOverrideCursor()
 
             if quick_run:
-                flopro_dir = s.value("FLO-2D/last_flopro")
-                program = None
-                if flopro_dir is not None:
-                    # Check for FLOPRO.exe
-                    if os.path.isfile(flopro_dir + "/FLOPRO.exe"):
-                        flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO.exe")
-                        self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
-                        program = "FLOPRO.exe"
-                    # Check for FLOPRO_Demo.exe
-                    elif os.path.isfile(flopro_dir + "/FLOPRO_Demo.exe"):
-                        flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO_Demo.exe")
-                        self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
-                        program = "FLOPRO_Demo.exe"
-                else:
-                    self.run_settings()
+                if self.compat.is_flo2009:
+                    exe_path = r"C:\Program Files (x86)\FLO-2D\FLO.EXE"
 
-                if program:
-                    self.uc.bar_info(f"Running {program}...")
-                    self.uc.log_info(f"Running {program}...")
-                    self.run_program(program)
+                    if os.path.isfile(exe_path):
+                        self.uc.bar_info("Running FLO.EXE...")
+                        self.uc.log_info("Running FLO.EXE...")
+                        self.run_program("FLO.EXE", os.path.dirname(exe_path))
+                    else:
+                        self.uc.bar_warn("FLO.EXE not found in the FLO-2D 2009 installation folder!")
+                        self.uc.log_info(f"FLO.EXE not found: {exe_path}")
+
                 else:
-                    self.uc.bar_warn("No FLOPRO.exe found, check your FLO-2D installation folder!")
-                    self.uc.log_info("No FLOPRO.exe found, check your FLO-2D installation folder!")
+                    flopro_dir = s.value("FLO-2D/last_flopro")
+                    program = None
+
+                    if flopro_dir:
+                        if os.path.isfile(flopro_dir + "/FLOPRO.exe"):
+                            flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO.exe")
+                            self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
+                            program = "FLOPRO.exe"
+
+                        elif os.path.isfile(flopro_dir + "/FLOPRO_Demo.exe"):
+                            flo2d_v = get_flo2dpro_version(flopro_dir + "/FLOPRO_Demo.exe")
+                            self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
+                            program = "FLOPRO_Demo.exe"
+                    else:
+                        self.run_settings()
+
+                    if program:
+                        self.uc.bar_info(f"Running {program}...")
+                        self.uc.log_info(f"Running {program}...")
+                        self.run_program(program)
+                    else:
+                        self.uc.bar_warn("No FLOPRO.exe found, check your FLO-2D installation folder!")
+                        self.uc.log_info("No FLOPRO.exe found, check your FLO-2D installation folder!")
 
     def export_flo2d_files(self, outdir, export_calls, dlg_components):
         '''

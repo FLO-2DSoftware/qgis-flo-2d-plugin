@@ -167,6 +167,7 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
 
         engine = FLO2009 if self.project_2009_chk.isChecked() else FLOPRO
         self.flo2d.compat.set_engine(engine)
+        self.flo2d.update_quick_run_action()
         if self.gutils and engine == FLOPRO:
                 self.gutils.execute("DELETE FROM metadata WHERE name = ?;", ("ENGINE_SELECTED",))
 
