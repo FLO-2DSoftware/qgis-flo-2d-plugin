@@ -66,20 +66,29 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
         self.flo2d_le.setText(flo2d_dir)
         s.setValue("FLO-2D/last_flopro", flo2d_dir)
 
+    def detect_project_folder_engine(self, project_dir):
+        """Detect the FLO-2D engine from the project folder contents."""
+        if not os.path.isdir(project_dir):
+            return FLOPRO
+        has_2009_grid = (os.path.isfile(os.path.join(project_dir, "CADPTS.DAT")) and os.path.isfile(os.path.join(project_dir, "FPLAIN.DAT")))
+        has_pro_grid = (os.path.isfile(os.path.join(project_dir, "TOPO.DAT")) and os.path.isfile(os.path.join(project_dir, "MANNINGS_N.DAT")))
+        has_hdf5 = (os.path.isfile(os.path.join(project_dir, "Input.hdf5")) or os.path.isfile(os.path.join(project_dir, "input.hdf5")))
+        if has_2009_grid and not has_pro_grid:
+            return FLO2009
+        if has_pro_grid or has_hdf5:
+            return FLOPRO
+        # Invalid or unrecognized project folder: default to PRO.
+        return FLOPRO
+
     def get_project_dir(self):
         s = QSettings()
-        project_dir = QFileDialog.getExistingDirectory(
-            None, "Select FLO-2D project folder", directory=self.project_le.text()
-        )
+        project_dir = QFileDialog.getExistingDirectory(None, "Select FLO-2D project folder", directory=self.project_le.text())
         if not project_dir:
             return
         self.project_le.setText(project_dir)
 
-        engine = self.flo2d.compat.engine
-        if engine == FLO2009:
-            self.project_2009_chk.setChecked(True)
-        else:
-            self.project_2009_chk.setChecked(False)
+        # Update only the Run menu label based on the selected folder.
+        self.flo2d.update_run_engine_action_from_folder(project_dir)
 
         s.setValue("FLO-2D/lastGdsDir", project_dir)
 
@@ -156,11 +165,9 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
         """
         flopro_found = False
 
-        if self.gutils:
-            engine = FLO2009 if self.project_2009_chk.isChecked() else FLOPRO
-            self.flo2d.compat.set_engine(engine)
-
-            if engine == FLOPRO:
+        engine = FLO2009 if self.project_2009_chk.isChecked() else FLOPRO
+        self.flo2d.compat.set_engine(engine)
+        if self.gutils and engine == FLOPRO:
                 self.gutils.execute("DELETE FROM metadata WHERE name = ?;", ("ENGINE_SELECTED",))
 
         # Enable or disable actions based on the (manually) selected engine.
