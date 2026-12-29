@@ -1258,7 +1258,7 @@ class Flo2D(object):
             os.path.join(project_dir, "MANNINGS_N.DAT")))
         if has_2009_grid and not has_pro_grid:
             # Run FLO-2D 2009.
-            exe_path = r"C:\Program Files (x86)\FLO-2D\FLO.EXE"
+            exe_path = os.path.join(flopro_dir, "FLO.EXE")
             if os.path.isfile(exe_path):
                 self.uc.bar_info("Running FLO.EXE...")
                 self.uc.log_info("Running FLO.EXE...")
@@ -3076,7 +3076,7 @@ class Flo2D(object):
 
             if quick_run:
                 if self.compat.is_flo2009:
-                    exe_path = r"C:\Program Files (x86)\FLO-2D\FLO.EXE"
+                    exe_path = os.path.join(flopro_dir, "FLO.EXE")
 
                     if os.path.isfile(exe_path):
                         self.uc.bar_info("Running FLO.EXE...")
