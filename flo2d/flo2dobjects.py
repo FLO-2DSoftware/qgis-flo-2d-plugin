@@ -21,6 +21,10 @@ from qgis.core import (
 from .errors import Flo2dError
 from .geopackage_utils import GeoPackageUtils
 from .utils import is_number
+from .flo2d_tools.channel_geometry import (
+    reduce_cross_section,
+    calculate_channel_geometry,
+)
 
 
 class CrossSection(GeoPackageUtils):
@@ -94,6 +98,17 @@ class CrossSection(GeoPackageUtils):
                 min_bed_elev = min(min_bed_elev, row[1])
             self.profile_data["bed_elev"] = min_bed_elev
             self.profile_data["fcd"] = min(self.xsec[0][1], self.xsec[-1][1]) - min_bed_elev
+
+            # Calculate additional natural channel geometry.
+            stations = [
+                (i, xi, yi)
+                for i, (xi, yi) in enumerate(self.xsec)
+            ]
+
+            geometry = calculate_channel_geometry(stations)
+
+            self.profile_data.update(geometry)
+
         return self.profile_data
 
     def set_profile_data(self):
@@ -385,6 +400,17 @@ class UserCrossSection(GeoPackageUtils):
                         )
 
                 distance = distance + length_segment
+
+            # Reduce cross sections exceeding the 300-station limit.
+            original_count = len(xiyi)
+
+            if original_count > 300:
+                xiyi = reduce_cross_section(xiyi)
+
+                self.uc.log_info(
+                    f"Cross section FID {self.fid}: "
+                    f"Reduced from {original_count} to {len(xiyi)} stations."
+                )
 
             self.set_chan_natural_data(xiyi)
 

@@ -14,6 +14,7 @@ import zipfile
 import traceback
 from collections import defaultdict
 from functools import wraps
+from time import perf_counter
 
 from qgis.PyQt.QtWidgets import QProgressDialog, QApplication
 from osgeo import ogr, gdal
@@ -1532,11 +1533,26 @@ class GeoPackageUtils(object):
         """
         Function to fill the chan_interior_nodes table
         """
+        
+        last_time = perf_counter()
+
+        def log_elapsed(label):
+            nonlocal last_time
+            now = perf_counter()
+            self.uc.log_info(
+                f"INTERIOR NODES: {label}: "
+                f"{now - last_time:.3f} sec"
+            )
+            last_time = now
+        
         self.execute("DELETE FROM chan_interior_nodes")
+        # log_elapsed("Clear table")
 
         rbanks = self.execute("SELECT COUNT(*) FROM rbank").fetchone()[0]
         if rbanks == 0:
             self.create_schematized_rbank_lines_from_xs_tips()
+            
+        # log_elapsed("Prepare right banks")
 
         # Get first/last XS per segment
         fl = self.execute("""
@@ -1544,6 +1560,8 @@ class GeoPackageUtils(object):
                 FROM chan_elems
                 GROUP BY seg_fid
             """).fetchall()
+            
+        # log_elapsed("Get first and last cross sections")
 
         def parse_linestring_wkt(wkt_str):
             """
@@ -1596,6 +1614,8 @@ class GeoPackageUtils(object):
                     JOIN chan_elems x2 ON x2.id = ?
                     WHERE c.fid = ?;
                 """, (xs_first, xs_last, seg_fid)).fetchone()
+                
+            # log_elapsed(f"Segment {seg_fid}: Retrieve geometry")
 
             if not row:
                 continue
@@ -1603,19 +1623,111 @@ class GeoPackageUtils(object):
             lbank_wkt, rbank_wkt, xs1_wkt, xs2_wkt = row
 
             poly_wkt = make_polygon_from_lines(lbank_wkt, rbank_wkt, xs1_wkt, xs2_wkt)
+            
+            # log_elapsed(f"Segment {seg_fid}: Construct polygon")
 
             if not poly_wkt:
                 continue
 
-            # Insert interior grids (GeomFromText converts back into geometry)
-            self.execute("""
+            # Insert interior grids using the spatial index.
+            # Prepare channel polygon and bank geometries.
+            poly = QgsGeometry.fromWkt(poly_wkt)
+            lbank = QgsGeometry.fromWkt(lbank_wkt)
+            rbank = QgsGeometry.fromWkt(rbank_wkt)
+
+            bbox = poly.boundingBox()
+
+            poly_engine = QgsGeometry.createGeometryEngine(poly.constGet())
+            poly_engine.prepareGeometry()
+
+            lbank_engine = QgsGeometry.createGeometryEngine(lbank.constGet())
+            lbank_engine.prepareGeometry()
+
+            rbank_engine = QgsGeometry.createGeometryEngine(rbank.constGet())
+            rbank_engine.prepareGeometry()
+
+            # log_elapsed(f"Segment {seg_fid}: Prepare geometries")
+
+            # Retrieve candidate grid cells using the spatial index.
+            candidates = self.execute("""
+                SELECT g.fid, ST_AsBinary(CastAutomagic(g.geom))
+                FROM rtree_grid_geom r
+                CROSS JOIN grid g
+                WHERE r.id = g.fid
+                  AND r.minx <= ?
+                  AND r.maxx >= ?
+                  AND r.miny <= ?
+                  AND r.maxy >= ?
+            """, (
+                bbox.xMaximum(),
+                bbox.xMinimum(),
+                bbox.yMaximum(),
+                bbox.yMinimum()
+            )).fetchall()
+
+            # log_elapsed(f"Segment {seg_fid}: Retrieve candidate cells")
+
+            interior_nodes = []
+            outside_count = 0
+            inside_count = 0
+            partial_count = 0
+
+            for grid_fid, wkb in candidates:
+
+                grid_geom = QgsGeometry()
+                grid_geom.fromWkb(bytes(wkb))
+
+                if grid_geom.isEmpty():
+                    continue
+
+                # Reject cells outside the channel polygon.
+                if not poly_engine.intersects(grid_geom.constGet()):
+                    outside_count += 1
+                    continue
+
+                # Fully contained cells require no intersection.
+                if poly_engine.contains(grid_geom.constGet()):
+                    inside_count += 1
+
+                else:
+                    partial_count += 1
+
+                    grid_area = grid_geom.area()
+
+                    if grid_area <= 0:
+                        continue
+
+                    intersection = poly.intersection(grid_geom)
+
+                    if intersection.area() / grid_area < 0.8:
+                        continue
+
+                # Exclude cells whose centroids intersect either bank.
+                centroid = grid_geom.centroid()
+
+                if lbank_engine.intersects(centroid.constGet()):
+                    continue
+
+                if rbank_engine.intersects(centroid.constGet()):
+                    continue
+
+                interior_nodes.append((grid_fid,))
+
+            # log_elapsed(f"Segment {seg_fid}: Classify grid cells")
+
+            # Insert qualifying interior nodes in a single batch.
+            self.execute_many("""
                 INSERT INTO chan_interior_nodes (grid_fid)
-                SELECT g.fid
-                FROM grid g
-                WHERE (
-                        ST_Area(ST_Intersection(CastAutomagic(g.geom), GeomFromText(:poly)))
-                        / ST_Area(CastAutomagic(g.geom))
-                      ) >= 0.8
-                  AND NOT ST_Intersects(ST_Centroid(CastAutomagic(g.geom)), GeomFromText(:lbank))
-                  AND NOT ST_Intersects(ST_Centroid(CastAutomagic(g.geom)), GeomFromText(:rbank));
-            """, {"poly": poly_wkt, "lbank": lbank_wkt, "rbank": rbank_wkt})
+                VALUES (?)
+            """, interior_nodes)
+
+            log_elapsed(f"Segment {seg_fid}: Insert interior nodes")
+
+            # self.uc.log_info(
+                # f"Segment {seg_fid}: "
+                # f"Candidates: {len(candidates):,}, "
+                # f"Outside: {outside_count:,}, "
+                # f"Inside: {inside_count:,}, "
+                # f"Partial: {partial_count:,}, "
+                # f"Interior nodes: {len(interior_nodes):,}"
+            # )
