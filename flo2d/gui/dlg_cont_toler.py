@@ -19,6 +19,7 @@ from ..geopackage_utils import GeoPackageUtils
 from ..user_communication import UserCommunication
 from ..utils import float_or_zero, qt_cursor_shape,qt_window_flag
 from .ui_utils import load_ui
+from ..flo2d_compatibility import FLO2009
 
 uiDialog, qtBaseClass = load_ui("cont_toler")
 
@@ -425,6 +426,7 @@ class ContToler(qtBaseClass, uiDialog):
             self.ITIMTEP_currentIndexChanged()
 
             self.use_time_interval_grp.setChecked(self._startimtep != 0.0 or self._endtimtep != 0.0)
+            self.update_time_series_options()
 
         except Exception as e:
             QApplication.restoreOverrideCursor()
@@ -443,7 +445,8 @@ class ContToler(qtBaseClass, uiDialog):
             self.ENDTIMTEP.setValue(0.00)
 
     def ITIMTEP_currentIndexChanged(self):
-        if self.ITIMTEP.currentIndex() == 0:
+        is_2009 = self.gutils.get_cont_par("ENGINE") == FLO2009
+        if is_2009 or self.ITIMTEP.currentIndex() == 0:
             self.use_time_interval_grp.setChecked(False)
             self.use_time_interval_grp.setDisabled(True)
         else:
@@ -540,6 +543,24 @@ class ContToler(qtBaseClass, uiDialog):
             self.uc.bar_warn(msg)
             self.uc.log_info(msg)
             cb.setChecked(False)
+
+    def update_time_series_options(self):
+        """Update time series output options based on the selected engine."""
+        is_2009 = self.gutils.get_cont_par("ENGINE") == FLO2009
+        model = self.ITIMTEP.model()
+        # FLO-2D 2009 supports only options 0 and 1
+        for index in range(self.ITIMTEP.count()):
+            item = model.item(index)
+            if item:
+                item.setEnabled(not is_2009 or index <= 1)
+        # Reset unsupported selection when switching to FLO-2D 2009.
+        if is_2009 and self.ITIMTEP.currentIndex() > 1:
+            self.ITIMTEP.setCurrentIndex(0)
+        if is_2009:
+            self.use_time_interval_grp.setChecked(False)
+            self.use_time_interval_grp.setDisabled(True)
+        else:
+            self.ITIMTEP_currentIndexChanged()
 
     def save_parameters_JJ(self):
         try:
