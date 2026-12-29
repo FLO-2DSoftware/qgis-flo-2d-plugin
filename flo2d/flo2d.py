@@ -3074,6 +3074,7 @@ class Flo2D(object):
 
             QApplication.restoreOverrideCursor()
 
+            flopro_dir = s.value("FLO-2D/last_flopro")
             if quick_run:
                 if self.compat.is_flo2009:
                     exe_path = os.path.join(flopro_dir, "FLO.EXE")
@@ -3087,7 +3088,6 @@ class Flo2D(object):
                         self.uc.log_info(f"FLO.EXE not found: {exe_path}")
 
                 else:
-                    flopro_dir = s.value("FLO-2D/last_flopro")
                     program = None
 
                     if flopro_dir:
