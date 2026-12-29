@@ -207,13 +207,12 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
         finally:
             self.close()
 
-
     def save_settings(self):
         """
         Function to save the settings in the flopro dialog
         """
         flo2d_executable_found = False
-    
+
         engine = FLO2009 if self.project_2009_chk.isChecked() else FLOPRO
         self.flo2d.compat.set_engine(engine)
         self.flo2d.update_quick_run_action()
@@ -225,7 +224,7 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
         self.flo2d.set_export_inp_enabled(enabled)
         self.flo2d.set_export_hdf5_enabled(enabled)
         self.flo2d.set_run_florunner_enabled(enabled)
-    
+
         # Project is loaded
         if self.gutils:
             flo2d_dir, project_dir = self.get_parameters()
@@ -234,10 +233,10 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
             s.setValue("FLO-2D/last_flopro", flo2d_dir)
             if self.f2d_widget:
                 self.f2d_widget.setup_project_folder()
-    
+
             if project_dir != "" and flo2d_dir != "":
                 s.setValue("FLO-2D/run_settings", True)
-    
+
                 flopro_dir = s.value("FLO-2D/last_flopro")
                 flo2d_v = "FLOPRO not found"
     
@@ -257,20 +256,20 @@ class ExternalProgramFLO2D(qtBaseClass, uiDialog):
                         flo2d_v = get_flo2dpro_version(os.path.join(flopro_dir, "FLOPRO_Demo.exe"))
     
                 self.gutils.set_metadata_par("FLO-2D_V", flo2d_v)
-    
+
         # Project not loaded
         else:
             flo2d_dir, project_dir = self.get_parameters()
             s = QSettings()
             s.setValue("FLO-2D/lastGdsDir", project_dir)
             s.setValue("FLO-2D/last_flopro", flo2d_dir)
-    
+
             if self.f2d_widget:
                 self.f2d_widget.setup_project_folder()
-    
+
             if project_dir != "" or flo2d_dir != "":
                 s.setValue("FLO-2D/run_settings", True)
-    
+
                 flopro_dir = s.value("FLO-2D/last_flopro")
     
                 if engine == FLO2009:
