@@ -9474,31 +9474,6 @@ class Flo2dGeoPackage(GeoPackageUtils):
             QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
             return False
 
-
-    # def export_neighbours(self):
-    #     if self.parsed_format == self.FORMAT_DAT:
-    #         raise NotImplementedError("Exporting NEIGHBOURS.DAT is not supported!")
-    #     elif self.parsed_format == self.FORMAT_HDF5:
-    #         return self.export_neighbours_hdf5()
-    #
-    # def export_neighbours_hdf5(self):
-    #     # try:
-    #     grid_group = self.parser.grid_group
-    #     neighbors_line = "{0} {1} {2} {3} {4} {5} {6} {7}"
-    #     for row in grid_compas_neighbors(self.gutils):
-    #         # self.uc.log_info(str(row))
-    #         grid_group.datasets["NEIGHBORS"].data.append(create_array(neighbors_line, 8, np.float64, tuple(row)))
-    #         # directions = ["N", "E", "S", "W", "NE", "SE", "SW", "NW"]
-    #         # for direction, neighbor_gid in zip(directions, row):
-    #         #     grid_group.datasets[direction].data.append(neighbor_gid)
-    #     #self.parser.write_groups(grid_group)
-    #     return True
-    #     # except Exception as e:
-    #     #     QApplication.restoreOverrideCursor()
-    #     #     self.uc.show_error("ERROR: exporting grid neighbors data failed!.\n", e)
-    #     #     QApplication.setOverrideCursor(qt_cursor_shape("WaitCursor"))
-    #     #     return False
-
     def export_inflow(self, output=None, subdomain=None):
         if self.parsed_format == self.FORMAT_DAT:
             return self.export_inflow_dat(output, subdomain)
