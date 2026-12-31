@@ -446,23 +446,28 @@ class ParseDAT(object):
     def calculate_cellsize(self):
         cell_size = 0
         topo = self.dat_files["TOPO.DAT"]
-        if topo is None:
+        cadpts = self.dat_files["CADPTS.DAT"]
+        if topo is not None and os.path.isfile(topo) and os.path.getsize(topo) > 0:
+            file_path = topo
+            x_index = 0
+            y_index = 1
+        elif cadpts is not None and os.path.isfile(cadpts) and os.path.getsize(cadpts) > 0:
+            file_path = cadpts
+            x_index = 1
+            y_index = 2
+        else:
             return 0
-        if not os.path.isfile(topo):
-            return 0
-        if not os.path.getsize(topo) > 0:
-            return 0
-        with open(topo) as top:
-            first_coord = top.readline().split()[:2]
-            first_x = float(first_coord[0])
-            first_y = float(first_coord[1])
-            top.seek(0)
-            dx_coords = (abs(first_x - float(row.split()[0])) for row in top)
+        with open(file_path) as file:
+            first_coord = file.readline().split()
+            first_x = float(first_coord[x_index])
+            first_y = float(first_coord[y_index])
+            file.seek(0)
+            dx_coords = (abs(first_x - float(row.split()[x_index])) for row in file)
             try:
                 size = min(dx for dx in dx_coords if dx > 0)
             except ValueError:
-                top.seek(0)
-                dy_coords = (abs(first_y - float(row.split()[1])) for row in top)
+                file.seek(0)
+                dy_coords = (abs(first_y - float(row.split()[y_index])) for row in file)
                 size = min(dy for dy in dy_coords if dy > 0)
             cell_size += size
         return cell_size
