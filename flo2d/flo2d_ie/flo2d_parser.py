@@ -888,8 +888,7 @@ class ParseDAT(object):
                 data["DECAYA"] = row[3]
 
             else:
-                data["SCSNALL"] = row[0]
-                data["ABSTR1"] = row[1]
+                data.update(list(zip(["SCSNALL", "ABSTR1"], row)))
 
         return data
 
