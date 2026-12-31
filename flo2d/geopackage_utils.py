@@ -97,6 +97,41 @@ def database_create(path):
         qry = file.read()
     c = con.cursor()
     c.executescript(qry)
+
+    # Fix SpatiaLite 5.1.0 GeoPackage timestamp validation.
+    # The original pattern [1-3][0-9] incorrectly rejects days 01-09.
+
+    c.execute("DROP TRIGGER IF EXISTS gpkg_metadata_reference_timestamp_insert")
+    c.execute("DROP TRIGGER IF EXISTS gpkg_metadata_reference_timestamp_update")
+
+    c.execute("""
+        CREATE TRIGGER gpkg_metadata_reference_timestamp_insert
+        BEFORE INSERT ON gpkg_metadata_reference
+        FOR EACH ROW BEGIN
+            SELECT RAISE(ABORT, 'insert on table gpkg_metadata_reference violates constraint: timestamp must be a valid time in ISO 8601 "yyyy-mm-ddThh-mm-ss.cccZ" form')
+            WHERE NOT (
+                NEW.timestamp GLOB
+                '[1-2][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9].[0-9][0-9][0-9]Z'
+                AND strftime('%s', NEW.timestamp) NOT NULL
+            );
+        END
+    """)
+
+    c.execute("""
+        CREATE TRIGGER gpkg_metadata_reference_timestamp_update
+        BEFORE UPDATE OF timestamp ON gpkg_metadata_reference
+        FOR EACH ROW BEGIN
+            SELECT RAISE(ABORT, 'update on table gpkg_metadata_reference violates constraint: timestamp must be a valid time in ISO 8601 "yyyy-mm-ddThh-mm-ss.cccZ" form')
+            WHERE NOT (
+                NEW.timestamp GLOB
+                '[1-2][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9].[0-9][0-9][0-9]Z'
+                AND strftime('%s', NEW.timestamp) NOT NULL
+            );
+        END
+    """)
+
+    con.commit()
+
     con.commit()
     c.close()
     return con

@@ -173,6 +173,44 @@ class GlobalBreachDialog(qtBaseClass, uiDialog_global):
         self.setup_connection()
         self.populate_global_breach_dialog()
 
+        self.global_parameter_edited = set()
+
+        global_parameter_widgets = [
+            self.gzu_dbox,
+            self.gzd_dbox,
+            self.gzc_dbox,
+            self.gcrestwidth_dbox,
+            self.gcrestlength_dbox,
+            self.gbrbotwidmax_dbox,
+            self.gbrtopwidmax_dbox,
+            self.gbrbottomel_dbox,
+            self.gd50c_dbox,
+            self.gporc_dbox,
+            self.guwc_dbox,
+            self.gcnc_dbox,
+            self.gafrc_dbox,
+            self.gcohc_dbox,
+            self.gunfcc_dbox,
+            self.gd50s_dbox,
+            self.gpors_dbox,
+            self.guws_dbox,
+            self.gcns_dbox,
+            self.gafrs_dbox,
+            self.gcohs_dbox,
+            self.gunfcs_dbox,
+            self.ggrasslength_dbox,
+            self.ggrasscond_dbox,
+            self.ggrassvmaxp_dbox,
+            self.gsedconmax_dbox,
+            self.gd50df_dbox,
+            self.gunfcdf_dbox,
+        ]
+
+        for index, widget in enumerate(global_parameter_widgets):
+            widget.lineEdit().textEdited.connect(
+                lambda text, index=index: self.global_parameter_edited.add(index)
+            )
+
         self.global_geometry_data_grp.setCollapsed(True)
         self.global_core_data_grp.setCollapsed(True)
         self.global_shell_data_grp.setCollapsed(True)
@@ -222,6 +260,8 @@ class GlobalBreachDialog(qtBaseClass, uiDialog_global):
             row = self.gutils.execute(qry).fetchone()
             if not row:
                 return
+
+            self.global_parameter_original_values = row[:28] # Store the original global parameter values to preserve unchanged NULLs during saving.
 
             self.use_global_data_chbox.setChecked(int_or_zero(row[28]))
 
@@ -304,6 +344,45 @@ class GlobalBreachDialog(qtBaseClass, uiDialog_global):
             gunfcdf  = ? ;
         """
 
+        # Collect the global parameter widgets and preserve their original database values
+        # for fields that have not been edited by the user.
+        global_parameter_widgets = [
+            self.gzu_dbox,
+            self.gzd_dbox,
+            self.gzc_dbox,
+            self.gcrestwidth_dbox,
+            self.gcrestlength_dbox,
+            self.gbrbotwidmax_dbox,
+            self.gbrtopwidmax_dbox,
+            self.gbrbottomel_dbox,
+            self.gd50c_dbox,
+            self.gporc_dbox,
+            self.guwc_dbox,
+            self.gcnc_dbox,
+            self.gafrc_dbox,
+            self.gcohc_dbox,
+            self.gunfcc_dbox,
+            self.gd50s_dbox,
+            self.gpors_dbox,
+            self.guws_dbox,
+            self.gcns_dbox,
+            self.gafrs_dbox,
+            self.gcohs_dbox,
+            self.gunfcs_dbox,
+            self.ggrasslength_dbox,
+            self.ggrasscond_dbox,
+            self.ggrassvmaxp_dbox,
+            self.gsedconmax_dbox,
+            self.gd50df_dbox,
+            self.gunfcdf_dbox,
+        ]
+        global_parameter_values = [
+            widget.value()
+            if index in self.global_parameter_edited
+            else self.global_parameter_original_values[index]
+            for index, widget in enumerate(global_parameter_widgets)
+        ]
+
         try:
             if self.gutils.is_table_empty("breach_global"):
                 sql = """INSERT INTO breach_global DEFAULT VALUES;"""
@@ -319,34 +398,7 @@ class GlobalBreachDialog(qtBaseClass, uiDialog_global):
                     self.weir,
                     self.time,
                     self.use_global_data_chbox.isChecked(),
-                    self.gzu_dbox.value(),
-                    self.gzd_dbox.value(),
-                    self.gzc_dbox.value(),
-                    self.gcrestwidth_dbox.value(),
-                    self.gcrestlength_dbox.value(),
-                    self.gbrbotwidmax_dbox.value(),
-                    self.gbrtopwidmax_dbox.value(),
-                    self.gbrbottomel_dbox.value(),
-                    self.gd50c_dbox.value(),
-                    self.gporc_dbox.value(),
-                    self.guwc_dbox.value(),
-                    self.gcnc_dbox.value(),
-                    self.gafrc_dbox.value(),
-                    self.gcohc_dbox.value(),
-                    self.gunfcc_dbox.value(),
-                    self.gd50s_dbox.value(),
-                    self.gpors_dbox.value(),
-                    self.guws_dbox.value(),
-                    self.gcns_dbox.value(),
-                    self.gafrs_dbox.value(),
-                    self.gcohs_dbox.value(),
-                    self.gunfcs_dbox.value(),
-                    self.ggrasslength_dbox.value(),
-                    self.ggrasscond_dbox.value(),
-                    self.ggrassvmaxp_dbox.value(),
-                    self.gsedconmax_dbox.value(),
-                    self.gd50df_dbox.value(),
-                    self.gunfcdf_dbox.value(),
+                    *global_parameter_values, # Unpack the global parameter values into the SQL update parameters.
                 ),
             )
             return True
